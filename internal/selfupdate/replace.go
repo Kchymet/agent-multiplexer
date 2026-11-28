@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"amux/internal/envcompat"
 )
 
 // ResolveTarget is the file an update replaces: the running executable with
@@ -34,6 +36,12 @@ func ResolveTarget() (string, error) {
 // running the old binary keep their open inode. On any failure target is left
 // untouched and the temporary file is removed.
 func ReplaceFile(target, src string, mode os.FileMode, wantSHA string) error {
+	// Preserve executable aliases even for callers supplying an unresolved target.
+	if resolved, err := filepath.EvalSymlinks(target); err == nil {
+		target = resolved
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err
@@ -114,7 +122,7 @@ func ProbeVersion(ctx context.Context, binary string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "version", "--short")
-	cmd.Env = append(os.Environ(), "AMUX_SKIP=1")
+	cmd.Env = envcompat.Merge(envcompat.Environ(), []string{"AMUX_SKIP=1"})
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {

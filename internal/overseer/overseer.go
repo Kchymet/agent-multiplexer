@@ -39,7 +39,7 @@ func Ensure() error { return os.MkdirAll(Dir(), 0o755) }
 func Session() store.Session {
 	return store.Session{
 		ID:       ID,
-		Name:     "amux overseer",
+		Name:     "Gwyn overseer",
 		Agent:    agent.DefaultKind(),
 		Mode:     store.ModeOverseer,
 		Dir:      Dir(),

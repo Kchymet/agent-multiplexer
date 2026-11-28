@@ -348,7 +348,7 @@ func (m *model) resourcesLines(w, h int) []string {
 		}
 		return append(lines, "", dimStyle.Render(" "+truncate(msg, w-1)))
 	}
-	lines = append(lines, cellPad(" "+keyStyle.Render("amux")+" "+cpuCell(s.Self.CPUPercent, false)+" "+memCell(s.Self.RSSBytes, false)+dimStyle.Render(" · "+r.overhead), w))
+	lines = append(lines, cellPad(" "+keyStyle.Render("Gwyn")+" "+cpuCell(s.Self.CPUPercent, false)+" "+memCell(s.Self.RSSBytes, false)+dimStyle.Render(" · "+r.overhead), w))
 	sum := fmt.Sprintf(" host %s of %d CPUs · %s", cpuCell(s.Total.CPUPercent, false), s.CPUs, memCell(s.Total.RSSBytes, false))
 	if s.MemTotalBytes > 0 {
 		sum += " of " + memCell(s.MemTotalBytes, false)

@@ -7,10 +7,10 @@ package muxclient
 import (
 	"fmt"
 	"net"
-	"os"
 	"strings"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/muxproto"
 	"amux/internal/wiretls"
 )
@@ -47,7 +47,7 @@ func (c *Client) Server() string { return c.server }
 // The server is verified per wiretls (system roots plus $AMUX_TLS_CA), and the
 // required $AMUX_MUX_TOKEN is sent only after that verification succeeds.
 func Dial(spec string, h Handlers) (*Client, error) {
-	token := os.Getenv("AMUX_MUX_TOKEN")
+	token := envcompat.Getenv("AMUX_MUX_TOKEN")
 	if strings.TrimSpace(token) == "" {
 		return nil, fmt.Errorf("mux: AMUX_MUX_TOKEN is required")
 	}

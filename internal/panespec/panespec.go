@@ -25,6 +25,7 @@ import (
 	"amux/internal/codexcfg"
 	"amux/internal/codexsocket"
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/git"
 	"amux/internal/harnessbin"
 	"amux/internal/launchenv"
@@ -525,8 +526,10 @@ func scope(dir string, tab int, s store.Session, grant access.SessionAccess, git
 		"--ro-bind", self, self,
 		"--tmpfs", launchenv.ToolBinDir,
 		"--ro-bind", self, filepath.Join(launchenv.ToolBinDir, "amux"),
+		"--symlink", "amux", filepath.Join(launchenv.ToolBinDir, "gwyn"),
 		"--remount-ro", launchenv.ToolBinDir,
 		"--setenv", payloadExecEnv, "1",
+		"--setenv", "GWYN_PAYLOAD_CLEAN_EXEC", "1",
 	)
 	// Claude's generated hooks and model-status command deliberately use the
 	// stable install path so they also work outside a protected pane. Inside the
@@ -624,7 +627,7 @@ func agentAuthError(s store.Session, launchDir string) error {
 	if !ok {
 		return nil
 	}
-	return claudecfg.LaunchAuthError(sp, launchDir, os.Environ())
+	return claudecfg.LaunchAuthError(sp, launchDir, envcompat.Environ())
 }
 
 // centralLauncher routes a central-mode Claude agent pane through the payload
@@ -809,7 +812,7 @@ func editorBin() string { return envOr("AMUX_EDITOR", "nvim") }
 func shellBin() string { return envOr("SHELL", "/bin/bash") }
 
 func envOr(key, def string) string {
-	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+	if v := strings.TrimSpace(envcompat.Getenv(key)); v != "" {
 		return v
 	}
 	return def

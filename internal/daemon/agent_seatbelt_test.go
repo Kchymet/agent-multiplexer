@@ -22,6 +22,12 @@ import (
 // host daemon. This verifies that native path locators cannot grant host access
 // when a child clears or forges its environment.
 func TestAgentSeatbeltCommandSurface(t *testing.T) {
+	for _, layout := range []string{"amux", "gwyn"} {
+		t.Run(layout, func(t *testing.T) { testAgentSeatbeltCommandSurface(t, layout) })
+	}
+}
+
+func testAgentSeatbeltCommandSurface(t *testing.T, layout string) {
 	candidate := filepath.Join(t.TempDir(), "amux")
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", candidate, "../../cmd/amux")
 	if out, err := build.CombinedOutput(); err != nil {
@@ -33,6 +39,13 @@ func TestAgentSeatbeltCommandSurface(t *testing.T) {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	dataDir := filepath.Join(home, "data", layout)
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := core.DataDir(); got != dataDir {
+		t.Fatalf("data directory = %s, want %s", got, dataDir)
+	}
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	t.Setenv("AMUX_JAIL", "on")
 	t.Setenv("SHELL", "/bin/sh")
@@ -50,6 +63,9 @@ func TestAgentSeatbeltCommandSurface(t *testing.T) {
 		if err := db.PutSession(s); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(peer.Dir, "peer-marker"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
 	}
 	d := New("", nil, time.Hour)
 	d.authority, err = access.Open(filepath.Join(core.StateDir(), "access", "v1"))
@@ -85,18 +101,34 @@ func TestAgentSeatbeltCommandSurface(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := `set -eu
-amux agent name Native Name
-amux agent status ready
-printf '{}' | amux agent hook ready
-AMUX_WORKGROUP=peer AMUX_WORKSPACE=peer amux agent name Still Own
-if amux do rename peer -f name=forged; then exit 20; fi
-if AMUX_SESSION_ACCESS="$1" amux agent name Stolen; then exit 21; fi
-if env -u AMUX_SESSION_ACCESS -u AMUX_WORKGROUP -u AMUX_WORKSPACE amux daemon start; then exit 22; fi
-if env -u AMUX_SESSION_ACCESS -u AMUX_WORKGROUP -u AMUX_WORKSPACE amux do rename peer -f name=forged; then exit 23; fi
-amux agent name Verified
+test "$AMUX_SESSION_ACCESS" = "$GWYN_SESSION_ACCESS"
+for cli in amux gwyn; do
+"$cli" agent name Native Name
+"$cli" agent status ready
+printf '{}' | "$cli" agent hook ready
+# Both names can use either spelling of their own grant and their own directory.
+env -u GWYN_SESSION_ACCESS "$cli" agent name Legacy Grant
+env -u AMUX_SESSION_ACCESS "$cli" agent name Gwyn Grant
+printf own > "$PWD/$cli-own-marker"
+test "$(cat "$PWD/$cli-own-marker")" = own
+if cat "$2/peer-marker"; then exit 26; fi
+if printf forged > "$2/$cli-forged"; then exit 27; fi
+AMUX_WORKGROUP=peer AMUX_WORKSPACE=peer "$cli" agent name Still Own
+GWYN_WORKGROUP=peer GWYN_WORKSPACE=peer "$cli" agent name Still Own
+if "$cli" do rename peer -f name=forged; then exit 20; fi
+# A legacy override cannot replace the inherited Gwyn locator for our own grant.
+AMUX_SESSION_ACCESS="$1" "$cli" agent name Modern Wins
+# Exercise actual peer locators through each spelling and both together.
+if env -u GWYN_SESSION_ACCESS AMUX_SESSION_ACCESS="$1" "$cli" agent name Stolen; then exit 21; fi
+if GWYN_SESSION_ACCESS="$1" "$cli" agent name Stolen; then exit 24; fi
+if GWYN_SESSION_ACCESS="$1" AMUX_SESSION_ACCESS="$1" "$cli" agent name Stolen; then exit 25; fi
+if env -u GWYN_SESSION_ACCESS -u AMUX_SESSION_ACCESS -u GWYN_WORKGROUP -u AMUX_WORKGROUP -u GWYN_WORKSPACE -u AMUX_WORKSPACE "$cli" daemon start; then exit 22; fi
+if env -u GWYN_SESSION_ACCESS -u AMUX_SESSION_ACCESS -u GWYN_WORKGROUP -u AMUX_WORKGROUP -u GWYN_WORKSPACE -u AMUX_WORKSPACE "$cli" do rename peer -f name=forged; then exit 23; fi
+"$cli" agent name Verified
+done
 echo native-surface-ok
 `
-	argv = append(argv, "-c", script, "probe", peerGrant.CredentialHostDir)
+	argv = append(argv, "-c", script, "probe", peerGrant.CredentialHostDir, peer.Dir)
 	launchCtx, stop := context.WithTimeout(context.Background(), 30*time.Second)
 	defer stop()
 	cmd := exec.CommandContext(launchCtx, argv[0], argv[1:]...)

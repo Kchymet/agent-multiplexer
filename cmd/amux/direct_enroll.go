@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"amux/internal/direct"
+	"amux/internal/envcompat"
 )
 
 // directEnrollExample is a complete, working enroll command line, quoted in
@@ -35,7 +36,7 @@ func osEnrollEnv() enrollEnv {
 	return enrollEnv{
 		stdout: os.Stdout, stderr: os.Stderr, stderrTTY: isTerminal(os.Stderr),
 		openTTY:  func() (io.WriteCloser, error) { return os.OpenFile("/dev/tty", os.O_WRONLY, 0) },
-		getenv:   os.Getenv,
+		getenv:   envcompat.Getenv,
 		hostname: os.Hostname,
 		now:      time.Now,
 		admin:    adminRun,

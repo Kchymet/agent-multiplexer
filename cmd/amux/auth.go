@@ -17,6 +17,7 @@ import (
 	"amux/internal/cfghome"
 	"amux/internal/claudecfg"
 	"amux/internal/core"
+	"amux/internal/envcompat"
 )
 
 func cmdAuth(args []string) error {
@@ -125,7 +126,7 @@ func claudeAuthStatus() error {
 	// A spec that names only the template: status has no session, so the
 	// user's own settings are the layer every new session starts from.
 	sp := cfghome.Spec{Template: user.Dir, Dir: user.Dir}
-	if conflicts := claudecfg.CentralConflicts(sp, "", os.Environ()); len(conflicts) > 0 {
+	if conflicts := claudecfg.CentralConflicts(sp, "", envcompat.Environ()); len(conflicts) > 0 {
 		fmt.Printf("warning: %s would override the central token in sessions (this shell's environment is shown; the daemon's may differ)\n",
 			strings.Join(conflicts, ", "))
 	}
@@ -149,7 +150,7 @@ func runClaudeSetupToken() error {
 		return err
 	}
 	cmd := exec.Command(argv[0], "setup-token")
-	cmd.Env = withoutCredentialOverrides(os.Environ())
+	cmd.Env = withoutCredentialOverrides(envcompat.Environ())
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("claude setup-token failed: %w", err)

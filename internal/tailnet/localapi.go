@@ -30,6 +30,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"amux/internal/envcompat"
 )
 
 // LocalAPIHost is the Host header tailscaled's LocalAPI requires over its
@@ -69,7 +71,7 @@ func Socket(explicit string) string {
 	if explicit != "" {
 		return explicit
 	}
-	if s := os.Getenv(EnvSocket); s != "" {
+	if s := envcompat.Getenv(EnvSocket); s != "" {
 		return s
 	}
 	return DefaultSocket()

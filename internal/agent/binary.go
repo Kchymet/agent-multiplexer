@@ -2,10 +2,10 @@ package agent
 
 import (
 	"context"
-	"os"
 	"strings"
 	"time"
 
+	"amux/internal/envcompat"
 	"amux/internal/harnessbin"
 )
 
@@ -50,7 +50,7 @@ var (
 func ResolveBinary(ctx context.Context, kind string) Binary {
 	kind = Canonical(kind)
 	envVar := "AMUX_" + strings.ToUpper(kind) + "_BIN"
-	if v := os.Getenv(envVar); v != "" {
+	if v := envcompat.Getenv(envVar); v != "" {
 		return Binary{Kind: kind, Path: resolveContext(ctx, v), Source: BinaryFromEnv, Var: envVar}
 	}
 	if v := configuredBin(kind); v != "" {

@@ -7,11 +7,13 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/hostbackend"
 	"amux/internal/wiretls"
 )
@@ -38,6 +40,9 @@ func Listen(spec string) (net.Listener, error) {
 		return nil, err
 	}
 	if network == "unix" {
+		if err := os.MkdirAll(filepath.Dir(addr), 0700); err != nil {
+			return nil, err
+		}
 		_ = os.Remove(addr)
 	} else {
 		network = "tcp"
@@ -64,7 +69,7 @@ func Run(extra ...string) error {
 // RunWithPrimary is the authority-injection seam. Production passes the
 // authenticated primary-daemon relay; tests may pass an inert implementation.
 func RunWithPrimary(primary Primary, extra ...string) error {
-	if strings.TrimSpace(os.Getenv("AMUX_MUX_TOKEN")) == "" {
+	if strings.TrimSpace(envcompat.Getenv("AMUX_MUX_TOKEN")) == "" {
 		return fmt.Errorf("legacy mux requires a nonempty AMUX_MUX_TOKEN")
 	}
 	if primary == nil {

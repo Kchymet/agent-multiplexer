@@ -8,6 +8,7 @@ import (
 	"github.com/muesli/termenv"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 )
 
 // The TUI's theme is the terminal adaptation of the Harness "Switchboard"
@@ -217,8 +218,8 @@ func detectTheme(getenv func(string) string, capability termenv.Profile) (mode t
 
 // initAppearance settles colors and glyphs for an interactive run.
 func initAppearance() {
-	setTheme(detectTheme(os.Getenv, termenv.NewOutput(os.Stdout).ColorProfile()))
-	asciiGlyphs = detectASCII(os.Getenv)
+	setTheme(detectTheme(envcompat.Getenv, termenv.NewOutput(os.Stdout).ColorProfile()))
+	asciiGlyphs = detectASCII(envcompat.Getenv)
 }
 
 // ---- glyphs ----

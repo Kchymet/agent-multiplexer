@@ -99,7 +99,7 @@ func cellPad(s string, width int) string {
 // runs the full width, and the focused pane's border is drawn in the accent
 // color.
 func (m *model) renderTopBorder() string {
-	label := titleStyle.Render(" amux ")
+	label := titleStyle.Render(" Gwyn ")
 	if self := m.selfMetric(); self != "" && !m.compactRail() {
 		label += dimStyle.Render(self + " ") // amux's own CPU/RSS (resources.go)
 	}

@@ -21,14 +21,14 @@ import "amux/internal/vtdemo"
 func buildCLITree() *cmdSpec {
 	return &cmdSpec{
 		Name:    "amux",
-		Summary: "AI-native terminal control plane",
+		Summary: "Gwyn by Gwynlith — AI-native terminal control plane",
 		Flags: []flagSpec{
 			{Name: "help", Short: "h", Usage: "show help for amux or for the command it follows"},
 			{Name: "all", Short: "a", Usage: "with --help (and no command): print the entire help tree"},
 			{Name: "all-help", Usage: "print the entire help tree: every command, flag, action and example"},
 			{Name: "version", Short: "v", Usage: "print CLI, daemon and database versions (same as amux version)"},
 		},
-		Detail: "Set AMUX_SKIP=1 in your shell to bypass auto-launch.",
+		Detail: "Gwyn uses the same commands through gwyn and its amux compatibility alias.\nHelp retains amux spellings; every AMUX_X also accepts GWYN_X (which wins, even empty).\nSet GWYN_SKIP=1 in your shell to bypass auto-launch.",
 		Sub: []*cmdSpec{
 			// Everyday work: plain verbs.
 			newSpec(),

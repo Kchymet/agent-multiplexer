@@ -13,6 +13,8 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/cli/go-gh/v2/pkg/config"
+
+	"amux/internal/envcompat"
 )
 
 const GitHubAccount = "active"
@@ -51,12 +53,12 @@ func GitHubHosts() []string {
 	}
 	// Ambient tokens are limited to the daemon's selected host, never an
 	// arbitrary requested enterprise endpoint.
-	if os.Getenv("GH_TOKEN") != "" || os.Getenv("GITHUB_TOKEN") != "" {
+	if envcompat.Getenv("GH_TOKEN") != "" || envcompat.Getenv("GITHUB_TOKEN") != "" {
 		hosts = append(hosts, "github.com")
 	}
-	if host := os.Getenv("GH_HOST"); host != "" {
+	if host := envcompat.Getenv("GH_HOST"); host != "" {
 		key, fallback := GitHubTokenKeys(host)
-		if os.Getenv(key) != "" || os.Getenv(fallback) != "" {
+		if envcompat.Getenv(key) != "" || envcompat.Getenv(fallback) != "" {
 			hosts = append(hosts, host)
 		}
 	}

@@ -46,7 +46,7 @@ admin power stays local, and only a session without admin power is exposed.
 | | Admin console | Overseer (new) | Coordinator |
 | --- | --- | --- | --- |
 | Session id / role | `console` / `console` | `overseer` / `overseer` | workgroup id / `coordinator` |
-| Sandbox | `~/.local/share/amux/console/` | `~/.local/share/amux/overseer/` | `sessions/<wg>/coordinator/` |
+| Sandbox | `~/.local/share/gwyn/console/` | `~/.local/share/gwyn/overseer/` | `sessions/<wg>/coordinator/` |
 | Job | amux administration: `doctor`, updates, auth/accounts, direct clients and enrollment, archive sweeps, cost and usage (`amux top`), repo tracking and grants | Supervises every coordinator, owns the cross-workgroup inbox, curates the one question queue | Supervises its own members |
 | Reachable over direct | **Never** (permanent rule) | Yes, under the grants in §5 | Yes (ordinary session, as today) |
 | Raises items to | — | the user (the queue) | the overseer (Part 1's "global inbox owner") |
@@ -358,3 +358,5 @@ whole-workgroup archive.**
   existing grants).
 - **harness:** WebAuthn passkey.
 - **harness-android:** a Keystore key behind BiometricPrompt.
+
+Gwyn uses these paths for fresh installations; existing amux directories remain in use when the Gwyn directory is absent. See [rename compatibility](rename-gwyn.md).

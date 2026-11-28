@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"amux/internal/envcompat"
 )
 
 // ModelAccount is a daemon-owned selection of the runtime account a child may
@@ -142,12 +144,18 @@ func Build(ambient, overlay []string, capability ModelCapability) ([]string, err
 		name, value, _ := split(entry) // validated by ForModelEnvironment
 		set(name, value)
 	}
+	// Validate before normalization: Merge intentionally ignores malformed ambient entries.
 	for _, entry := range overlay {
+		if _, _, ok := split(entry); !ok {
+			return nil, fmt.Errorf("invalid launch environment entry")
+		}
+	}
+	for _, entry := range envcompat.Merge(overlay) {
 		name, value, ok := split(entry)
 		if !ok {
 			return nil, fmt.Errorf("invalid launch environment entry")
 		}
-		if value != "" && !ambientNames[name] && !overlayNames[name] {
+		if value != "" && !ambientNames[name] && !overlayNames[envcompat.Legacy(name)] {
 			return nil, fmt.Errorf("launch environment variable %s is not an explicit capability", name)
 		}
 		set(name, value)
@@ -156,7 +164,7 @@ func Build(ambient, overlay []string, capability ModelCapability) ([]string, err
 	for _, name := range order {
 		out = append(out, name+"="+values[name])
 	}
-	return out, nil
+	return envcompat.Merge(out), nil
 }
 
 // executablePath retains only absolute host-system paths that the namespace

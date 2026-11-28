@@ -12,6 +12,7 @@ import (
 
 	"amux/internal/claudegoal"
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/sessionreport"
 )
 
@@ -60,7 +61,7 @@ func cmdAgentGoal(args []string) error {
 }
 
 func goalFile() (string, error) {
-	path := strings.TrimSpace(os.Getenv(claudegoal.EnvFile))
+	path := strings.TrimSpace(envcompat.Getenv(claudegoal.EnvFile))
 	if path == "" {
 		return "", fmt.Errorf("this session is not in Claude goal mode ($%s is unset; goal mode is a Claude workgroup coordinator's)", claudegoal.EnvFile)
 	}

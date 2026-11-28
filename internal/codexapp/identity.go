@@ -57,12 +57,7 @@ func EndpointFor(sessionID string) string {
 // runtimeDir prefers $XDG_RUNTIME_DIR (per-user tmpfs) for the socket, falling
 // back to amux's state dir where it is unset (e.g. macOS). It mirrors core's own
 // unexported runtimeDir so socket placement matches the daemon control socket.
-func runtimeDir() string {
-	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return d
-	}
-	return core.StateDir()
-}
+func runtimeDir() string { return core.RuntimeDir() }
 
 // SaveIdentity writes id atomically. Best-effort persistence: a failure is
 // returned so a caller can log it, but it must never block supervision.

@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"amux/internal/centralauth"
+	"amux/internal/envcompat"
 )
 
 // init provides the final payload boundary for every protected pane. Bubblewrap
@@ -18,10 +19,10 @@ import (
 // everything above stderr close-on-exec immediately before the payload exec
 // closes those capabilities without disturbing bwrap's setup or supervision.
 func init() {
-	if os.Getenv(payloadExecEnv) != "1" || len(os.Args) < 3 || os.Args[1] != payloadExecArg {
+	if envcompat.Getenv(payloadExecEnv) != "1" || len(os.Args) < 3 || os.Args[1] != payloadExecArg {
 		return
 	}
-	_ = os.Unsetenv(payloadExecEnv)
+	_ = envcompat.Unsetenv(payloadExecEnv)
 	if err := closePayloadDescriptors(); err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "amux: close inherited payload descriptors: %v\n", err)
 		os.Exit(126)
@@ -47,7 +48,7 @@ func init() {
 			os.Exit(126)
 		}
 	}
-	if err := syscall.Exec(payload, os.Args[2:], os.Environ()); err != nil {
+	if err := syscall.Exec(payload, os.Args[2:], envcompat.Environ()); err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "amux: exec protected payload: %v\n", err)
 		os.Exit(126)
 	}

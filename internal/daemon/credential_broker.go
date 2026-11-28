@@ -3,13 +3,13 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"slices"
 
 	"amux/internal/access"
 	"amux/internal/agent"
 	"amux/internal/claudecfg"
 	"amux/internal/credentialbroker"
+	"amux/internal/envcompat"
 	"amux/internal/sessionrpc"
 )
 
@@ -61,9 +61,9 @@ func (r *sessionRuntime) dispatchCredential(ctx context.Context, request session
 	o, _ := credentialbroker.FromFields(req.Verb, req.Fields)
 	execute := r.credentialOperation
 	if execute == nil {
-		execute = (credentialbroker.Keychain{Env: os.Environ()}).Execute
+		execute = (credentialbroker.Keychain{Env: envcompat.Environ()}).Execute
 		if _, github := credentialbroker.GitHubHost(o); github {
-			execute = (credentialbroker.GitHub{Env: os.Environ()}).Execute
+			execute = (credentialbroker.GitHub{Env: envcompat.Environ()}).Execute
 		}
 	}
 	result, err := execute(ctx, o)

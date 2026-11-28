@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/git"
 	"amux/internal/store"
 )
@@ -180,7 +181,7 @@ func gitStagingDir() string { return filepath.Join(core.StateDir(), "git-staging
 
 func gitPoolDir() string { return filepath.Join(core.StateDir(), "git-pools", "v1") }
 
-func allowLocalGitSource() bool { return os.Getenv("AMUX_GIT_TRUST_LOCAL_SOURCE") == "1" }
+func allowLocalGitSource() bool { return envcompat.Getenv("AMUX_GIT_TRUST_LOCAL_SOURCE") == "1" }
 
 // gitLayoutPath is a daemon-private authority record. Session-controlled .git
 // contents never decide whether cleanup is for an independent or legacy layout.

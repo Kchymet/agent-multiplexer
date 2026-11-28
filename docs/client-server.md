@@ -72,7 +72,7 @@ terminal mirrors bind input and resize callbacks to the new connection, and the
 daemon replays their screens. The selected tab and sidebar focus are preserved.
 Closing and reopening the dashboard also reattaches to existing agents; it does
 not stop their processes. The sidebar's folds and selected row are saved to
-`~/.local/state/amux/tui-state.json` and restored on the next open, reconciled
+`~/.local/state/gwyn/tui-state.json` and restored on the next open, reconciled
 against the fresh inventory: archived or deleted rows never reappear, and
 groups the dashboard has not seen before open expanded. Older dashboards that show a saved screen but ignore
 keys after a daemon restart need to be reopened once after upgrading.
@@ -136,3 +136,5 @@ auto-start or fall back to the legacy mux. Operators who explicitly run the
 compatibility relay must configure its TLS identity and nonempty bearer; the
 relay then reauthenticates to the primary daemon for each snapshot, action, and
 pane stream.
+
+Gwyn uses these paths for fresh installations; existing amux directories remain in use when the Gwyn directory is absent. See [rename compatibility](rename-gwyn.md).

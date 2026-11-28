@@ -43,7 +43,7 @@ func Ensure() error {
 func Session() store.Session {
 	return store.Session{
 		ID:       ID,
-		Name:     "amux console",
+		Name:     "Gwyn console",
 		Agent:    agent.DefaultKind(),
 		Mode:     store.ModeConsole,
 		Dir:      Dir(),

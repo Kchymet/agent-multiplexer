@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"amux/internal/envcompat"
 )
 
 const defaultOutput = "internal/licenses/THIRD_PARTY_NOTICES.txt"
@@ -112,7 +114,7 @@ func generate(root string) ([]byte, error) {
 		parts := strings.Split(target, "/")
 		cmd := exec.Command("go", "list", "-deps", "-json", "./cmd/amux")
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GOOS="+parts[0], "GOARCH="+parts[1])
+		cmd.Env = append(envcompat.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GOOS="+parts[0], "GOARCH="+parts[1])
 		out, stderr, err := commandOutput(cmd)
 		if err != nil {
 			return nil, fmt.Errorf("list dependencies for %s: %w: %s", target, err, strings.TrimSpace(stderr))

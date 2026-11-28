@@ -12,6 +12,7 @@ import (
 	"amux/internal/agent"
 	"amux/internal/claudecfg"
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/git"
 	"amux/internal/harnessbin"
 	"amux/internal/launchenv"
@@ -91,25 +92,25 @@ func platformLaunchEnv(spec LaunchSpec) []string {
 	}
 	env := []string{
 		core.SessionAccessEnv + "=" + spec.Access.CredentialHostDir,
-		"PATH=" + launchenv.PathWithTool(filepath.Dir(core.SessionBinPath(spec.Session.ID)), os.Getenv("PATH")),
+		"PATH=" + launchenv.PathWithTool(filepath.Dir(core.SessionBinPath(spec.Session.ID)), envcompat.Getenv("PATH")),
 		"TMPDIR=" + nativeTempDir(spec.Session),
 		"CLAUDE_CODE_TMPDIR=" + nativeTempDir(spec.Session),
 	}
 	// Native certificate enumeration needs general Keychain IPC, which remains
 	// denied. Codex's HTTPS and WebSocket clients support a PEM trust bundle.
 	// Respect explicit host CA configuration; otherwise use macOS's public CAs.
-	if os.Getenv("SSL_CERT_FILE") == "" && os.Getenv("CODEX_CA_CERTIFICATE") == "" {
+	if envcompat.Getenv("SSL_CERT_FILE") == "" && envcompat.Getenv("CODEX_CA_CERTIFICATE") == "" {
 		env = append(env, "SSL_CERT_FILE=/etc/ssl/cert.pem")
 	}
 	for _, key := range []string{"SSL_CERT_FILE", "CODEX_CA_CERTIFICATE"} {
-		if path := os.Getenv(key); path != "" {
+		if path := envcompat.Getenv(key); path != "" {
 			if absolute, err := filepath.Abs(path); err == nil {
 				path = absolute
 			}
 			env = append(env, key+"="+path)
 		}
 	}
-	return append(env, nativeGitHubEnv(filepath.Dir(core.SessionBinPath(spec.Session.ID)))...)
+	return envcompat.Merge(env, nativeGitHubEnv(filepath.Dir(core.SessionBinPath(spec.Session.ID))))
 }
 
 // CodexSandboxForLaunch is passed only alongside a successfully constructed
@@ -191,6 +192,9 @@ func publishNativeTool(s store.Session) (string, error) {
 	}
 	// Claude resolves its native Keychain helper through PATH. This protected
 	// alias forwards only selected-account operations to the signed mailbox.
+	if err := publishNativeAlias(parent, "gwyn", "amux"); err != nil {
+		return "", err
+	}
 	if err := publishNativeAlias(parent, "security", "amux"); err != nil {
 		return "", err
 	}
@@ -291,7 +295,7 @@ func scopeSeatbelt(dir string, tab int, s store.Session, grant access.SessionAcc
 		}
 	}
 	for _, key := range []string{"SSL_CERT_FILE", "CODEX_CA_CERTIFICATE"} {
-		if path := os.Getenv(key); path != "" {
+		if path := envcompat.Getenv(key); path != "" {
 			info, err := os.Stat(path)
 			if err != nil || !info.Mode().IsRegular() {
 				return nil, fmt.Errorf("%s must name a readable CA certificate file", key)
@@ -325,7 +329,7 @@ func scopeSeatbelt(dir string, tab int, s store.Session, grant access.SessionAcc
 			return nil, err
 		}
 	}
-	for _, path := range []string{tool, filepath.Join(filepath.Dir(tool), "security"), grant.CredentialHostDir, grant.MailboxHostDir} {
+	for _, path := range []string{tool, filepath.Join(filepath.Dir(tool), "gwyn"), filepath.Join(filepath.Dir(tool), "security"), grant.CredentialHostDir, grant.MailboxHostDir} {
 		if err := policy.grant(path, false, false); err != nil {
 			return nil, err
 		}
@@ -335,7 +339,7 @@ func scopeSeatbelt(dir string, tab int, s store.Session, grant access.SessionAcc
 			return nil, err
 		}
 	}
-	readOnlyAgent := tab == TabAgent && agent.HarnessFor(s.Agent).Kind() == "codex" && os.Getenv("AMUX_CODEX_SANDBOX") == "read-only"
+	readOnlyAgent := tab == TabAgent && agent.HarnessFor(s.Agent).Kind() == "codex" && envcompat.Getenv("AMUX_CODEX_SANDBOX") == "read-only"
 	if err := policy.grant(s.Dir, !readOnlyAgent, false); err != nil {
 		return nil, err
 	}
@@ -401,7 +405,7 @@ func scopeSeatbelt(dir string, tab int, s store.Session, grant access.SessionAcc
 	// env runs inside the sandbox: the marker is a trampoline selector, never
 	// an authority grant. The trampoline closes inherited descriptors before
 	// exec, on both platforms.
-	args := []string{"/usr/bin/sandbox-exec", "-p", policy.String(), "/usr/bin/env", payloadExecEnv + "=1", tool, payloadExecArg}
+	args := []string{"/usr/bin/sandbox-exec", "-p", policy.String(), "/usr/bin/env", payloadExecEnv + "=1", "GWYN_PAYLOAD_CLEAN_EXEC=1", tool, payloadExecArg}
 	launchArgv, err = centralLauncher(tab, s, launchArgv)
 	if err != nil {
 		return nil, err

@@ -18,7 +18,7 @@ if ! count=$(git rev-list --first-parent --count HEAD 2>/dev/null); then
 	echo "0.0.0-dev"
 	exit 0
 fi
-if [ "${AMUX_RELEASE:-}" = 1 ]; then
+if [ "${GWYN_RELEASE-${AMUX_RELEASE-}}" = 1 ]; then
 	if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
 		echo "version.sh: a release version needs full history (fetch-depth: 0)" >&2
 		exit 1

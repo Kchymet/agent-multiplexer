@@ -13,6 +13,7 @@ import (
 	"amux/internal/claudecfg"
 	"amux/internal/codexcfg"
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/harnessbin"
 )
 
@@ -40,7 +41,7 @@ var (
 func AdoptInput(ctx context.Context, kind string) harnessbin.AdoptInput {
 	kind = Canonical(kind)
 	in := harnessbin.AdoptInput{
-		EnvBin:    os.Getenv("AMUX_" + strings.ToUpper(kind) + "_BIN"),
+		EnvBin:    envcompat.Getenv("AMUX_" + strings.ToUpper(kind) + "_BIN"),
 		ConfigBin: configuredBin(kind),
 	}
 	if in.EnvBin != "" || in.ConfigBin != "" {
@@ -102,7 +103,7 @@ var semverRE = regexp.MustCompile(`[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?`)
 // first version-looking token, or "".
 func binaryVersion(ctx context.Context, path string) string {
 	cmd := exec.CommandContext(ctx, path, "--version")
-	cmd.Env = append(os.Environ(), "DISABLE_AUTOUPDATER=1")
+	cmd.Env = append(envcompat.Environ(), "DISABLE_AUTOUPDATER=1")
 	cmd.WaitDelay = 100 * time.Millisecond
 	var out probeOutput
 	cmd.Stdout = &out

@@ -1,11 +1,12 @@
 package daemon
 
 import (
+	"amux/internal/envcompat"
+	"amux/internal/providercfg"
 	"context"
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -70,11 +71,13 @@ func NewUpdater() (*selfupdate.Updater, error) {
 		return nil, err
 	}
 	return &selfupdate.Updater{
-		Source:   selfupdate.DefaultSource(),
-		Store:    UpdateStore(),
-		Running:  CurrentManifest(),
-		Target:   target,
-		ShimPath: ShimPath(),
+		Source:     selfupdate.DefaultSource(),
+		BinaryName: envcompat.Getenv("GWYN_UPDATE_BINARY_NAME"),
+		AfterApply: func() error { return providercfg.MigrateLegacy(target) },
+		Store:      UpdateStore(),
+		Running:    CurrentManifest(),
+		Target:     target,
+		ShimPath:   ShimPath(),
 	}, nil
 }
 
@@ -153,7 +156,7 @@ func (d *Daemon) selfUpdateTick(ctx context.Context, now time.Time) {
 	due, _ := selfupdate.AutoCheck(selfupdate.AutoInput{
 		Running:       u.Running.Version,
 		ConfigEnabled: enabled,
-		EnvDisabled:   selfupdate.EnvDisabled(os.Getenv),
+		EnvDisabled:   selfupdate.EnvDisabled(envcompat.Getenv),
 		LastCheck:     st.LastCheck,
 		Now:           now,
 	})

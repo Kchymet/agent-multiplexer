@@ -34,6 +34,7 @@ import (
 	"amux/internal/daemon"
 	"amux/internal/daemonstatus"
 	"amux/internal/engine/local"
+	"amux/internal/envcompat"
 	"amux/internal/logrotate"
 	"amux/internal/nativetui"
 	"amux/internal/procstat"
@@ -184,7 +185,7 @@ func daemonRun() error {
 		return fmt.Errorf("daemon state unknown: access denied at %s; not starting: %w", core.SocketPath(), err)
 	} else if !daemonMayStart(err) {
 		return fmt.Errorf("daemon state unknown after connection failure; not starting: %w", err)
-	} else if restrictedSessionClient(os.Getenv) {
+	} else if restrictedSessionClient(envcompat.Getenv) {
 		return fmt.Errorf("refusing to start a daemon from inside an amux agent: %w", err)
 	}
 	self, err := os.Executable()
@@ -214,7 +215,7 @@ func daemonRun() error {
 	stop()
 	_ = os.Remove(core.PidPath())
 	log.Printf("self-update: re-executing %s", self)
-	return syscall.Exec(self, []string{self, "daemon"}, os.Environ())
+	return syscall.Exec(self, []string{self, "daemon"}, envcompat.Environ())
 }
 
 // daemonStop turns the running daemon down through the authenticated host
@@ -308,7 +309,7 @@ func daemonRestart() error {
 	// A session client must never stop the host daemon and then discover that its
 	// sandbox cannot start the replacement. The operator lifecycle stays outside
 	// agent sessions; agents only connect to the daemon they were launched under.
-	if restrictedSessionClient(os.Getenv) {
+	if restrictedSessionClient(envcompat.Getenv) {
 		return fmt.Errorf("refusing to restart the daemon from inside an amux agent")
 	}
 	// Only an absent or stale listener may continue into startup. Every live
@@ -436,7 +437,7 @@ func startDaemonAfterDial(self string, initialErr error, explicitBootstrap bool)
 	if !daemonMayStart(initialErr) {
 		return fmt.Errorf("daemon state unknown after connection failure; not starting: %w", initialErr)
 	}
-	if restrictedSessionClient(os.Getenv) {
+	if restrictedSessionClient(envcompat.Getenv) {
 		return fmt.Errorf("refusing to start a daemon from inside an amux agent: %w", initialErr)
 	}
 	if !explicitBootstrap {

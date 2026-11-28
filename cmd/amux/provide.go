@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"amux/internal/direct"
+	"amux/internal/envcompat"
 	"amux/internal/hostbackend"
 	"amux/internal/provider"
 	"amux/internal/providercfg"
@@ -127,7 +128,7 @@ func provideRun(args []string) error {
 	}
 
 	tokenFile := firstNonEmpty(f.tokenFile, file.TokenFile)
-	token := os.Getenv("AMUX_PROVIDER_TOKEN")
+	token := envcompat.Getenv("AMUX_PROVIDER_TOKEN")
 	if tokenFile != "" {
 		b, err := os.ReadFile(tokenFile)
 		if err != nil {
@@ -136,17 +137,17 @@ func provideRun(args []string) error {
 		token = strings.TrimSpace(string(b))
 	}
 
-	displayName := firstNonEmpty(f.name, os.Getenv("AMUX_PROVIDER_NAME"), file.Name)
+	displayName := firstNonEmpty(f.name, envcompat.Getenv("AMUX_PROVIDER_NAME"), file.Name)
 	if displayName == "" {
 		displayName, _ = os.Hostname()
 	}
 
-	ca := firstNonEmpty(f.caFile, os.Getenv(wiretls.EnvCA), file.CAFile)
-	sni := firstNonEmpty(f.serverName, os.Getenv(wiretls.EnvServer), file.ServerName)
+	ca := firstNonEmpty(f.caFile, envcompat.Getenv(wiretls.EnvCA), file.CAFile)
+	sni := firstNonEmpty(f.serverName, envcompat.Getenv(wiretls.EnvServer), file.ServerName)
 
 	mp := f.maxPanes
 	if mp == 0 {
-		if s := os.Getenv("AMUX_PROVIDER_MAX_PANES"); s != "" {
+		if s := envcompat.Getenv("AMUX_PROVIDER_MAX_PANES"); s != "" {
 			mp, _ = strconv.Atoi(s)
 		}
 	}
@@ -159,7 +160,7 @@ func provideRun(args []string) error {
 	runtimeEvents := f.rtEvents || envBool("AMUX_PROVIDER_RUNTIME_EVENTS") || file.RuntimeEvents
 	allowCompute := resolvedBool(fs, "allow-compute", f.allowCompute, "AMUX_PROVIDER_ALLOW_COMPUTE", file.AllowCompute)
 
-	execution, err := executionConfig(f, file, os.Getenv)
+	execution, err := executionConfig(f, file, envcompat.Getenv)
 	if err != nil {
 		return err
 	}
@@ -172,12 +173,12 @@ func provideRun(args []string) error {
 		Orchestrator:      addr,
 		Token:             token,
 		Name:              displayName,
-		Labels:            mergeLabels(file.Labels, parseLabels(os.Getenv("AMUX_PROVIDER_LABELS"), f.labels)),
+		Labels:            mergeLabels(file.Labels, parseLabels(envcompat.Getenv("AMUX_PROVIDER_LABELS"), f.labels)),
 		CAFile:            ca,
 		ServerName:        sni,
 		MaxPanes:          mp,
 		AllowCompute:      allowCompute,
-		Features:          mergeFeatures(os.Getenv("AMUX_PROVIDER_FEATURES"), append(multiFlag(file.Features), f.features...)),
+		Features:          mergeFeatures(envcompat.Getenv("AMUX_PROVIDER_FEATURES"), append(multiFlag(file.Features), f.features...)),
 		Logf:              logf,
 		// The status file is how `amux doctor` — and anyone looking at a headless
 		// provider box — sees whether this thing is actually connected, instead of
@@ -231,7 +232,7 @@ func provideAddr(orch string, operands []string) (string, error) {
 
 // envBool reports whether an env var is set to a truthy value (1/true/yes/on).
 func envBool(key string) bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	switch strings.ToLower(strings.TrimSpace(envcompat.Getenv(key))) {
 	case "1", "true", "yes", "on":
 		return true
 	}
@@ -251,7 +252,7 @@ func resolvedBool(fs *flag.FlagSet, flagName string, flagValue bool, envName str
 	if flagSet {
 		return flagValue
 	}
-	if _, ok := os.LookupEnv(envName); ok {
+	if _, ok := envcompat.LookupEnv(envName); ok {
 		return envBool(envName)
 	}
 	return fileValue

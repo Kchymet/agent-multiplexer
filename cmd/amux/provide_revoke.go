@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"amux/internal/envcompat"
 	"amux/internal/provider"
 	"amux/internal/providercfg"
 	"amux/internal/wiretls"
@@ -67,7 +68,7 @@ func parseProvideRevoke(args []string, load func() (providercfg.Config, error)) 
 	if strings.TrimSpace(addr) == "" {
 		return provider.Config{}, errors.New("provide revoke: need an orchestrator address")
 	}
-	token := os.Getenv("AMUX_PROVIDER_TOKEN")
+	token := envcompat.Getenv("AMUX_PROVIDER_TOKEN")
 	if path := firstNonEmpty(f.tokenFile, file.TokenFile); path != "" {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -81,7 +82,7 @@ func parseProvideRevoke(args []string, load func() (providercfg.Config, error)) 
 	}
 	return provider.Config{
 		Orchestrator: addr, Token: token,
-		CAFile:     firstNonEmpty(f.caFile, os.Getenv(wiretls.EnvCA), file.CAFile),
-		ServerName: firstNonEmpty(f.serverName, os.Getenv(wiretls.EnvServer), file.ServerName),
+		CAFile:     firstNonEmpty(f.caFile, envcompat.Getenv(wiretls.EnvCA), file.CAFile),
+		ServerName: firstNonEmpty(f.serverName, envcompat.Getenv(wiretls.EnvServer), file.ServerName),
 	}, nil
 }

@@ -12,19 +12,22 @@ import (
 	"strings"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 )
 
 // Service identity. The systemd unit and the launchd label name the same thing —
 // one amux provider per user — so installing twice replaces rather than stacks.
 const (
 	// UnitName is the systemd user unit `amux provide install` writes.
-	UnitName = "amux-provide.service"
+	UnitName       = "gwyn-provide.service"
+	LegacyUnitName = "amux-provide.service"
 	// LaunchdLabel is the launchd agent label (reverse-DNS, as launchd expects).
-	LaunchdLabel = "com.kchymet.amux.provide"
+	LaunchdLabel       = "com.gwynlith.gwyn.provide"
+	LegacyLaunchdLabel = "com.kchymet.amux.provide"
 	// LaunchdPlist is the plist filename under ~/Library/LaunchAgents.
 	LaunchdPlist = LaunchdLabel + ".plist"
 
-	description = "amux remote provider (dials an orchestrator and serves panes)"
+	description = "Gwyn remote provider (dials an orchestrator and serves panes)"
 )
 
 // ErrUnsupported is returned by Service on a platform amux has no user-service
@@ -117,7 +120,7 @@ func execRun(name string, args ...string) (string, error) {
 // systemdDir is the systemd user-unit directory. It is XDG's, not amux's own
 // config dir: systemd only reads units from $XDG_CONFIG_HOME/systemd/user.
 func systemdDir() string {
-	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
+	if d := envcompat.Getenv("XDG_CONFIG_HOME"); d != "" {
 		return filepath.Join(d, "systemd", "user")
 	}
 	home, _ := os.UserHomeDir()
@@ -137,6 +140,9 @@ func (m *systemdManager) Path() string { return filepath.Join(m.dir, UnitName) }
 func (m *systemdManager) Render(u Unit) string { return RenderSystemdUnit(u) }
 
 func (m *systemdManager) Install(u Unit) error {
+	if err := m.remove(LegacyUnitName); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
 		return err
 	}
@@ -160,25 +166,38 @@ func (m *systemdManager) Install(u Unit) error {
 	return nil
 }
 
-func (m *systemdManager) Uninstall() error {
-	// disable --now on an absent unit is an error we deliberately ignore: the goal
-	// is "not installed and not running", which that state already satisfies.
-	_, _ = m.run("systemctl", "--user", "disable", "--now", UnitName)
-	if err := os.Remove(m.Path()); err != nil && !os.IsNotExist(err) {
+func (m *systemdManager) remove(name string) error {
+	out, err := m.run("systemctl", "--user", "disable", "--now", name)
+	if err != nil && !absentService(out) {
+		return fmt.Errorf("stop %s: %w%s", name, err, detail(out))
+	}
+	if err := os.Remove(filepath.Join(m.dir, name)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	_, _ = m.run("systemctl", "--user", "daemon-reload")
-	_, _ = m.run("systemctl", "--user", "reset-failed", UnitName)
+	return nil
+}
+func (m *systemdManager) Uninstall() error {
+	for _, name := range []string{LegacyUnitName, UnitName} {
+		if err := m.remove(name); err != nil {
+			return err
+		}
+	}
+	if out, err := m.run("systemctl", "--user", "daemon-reload"); err != nil {
+		return fmt.Errorf("daemon-reload: %w%s", err, detail(out))
+	}
 	return nil
 }
 
 func (m *systemdManager) Probe() Probe {
+	return combineProbes(m.probe(UnitName), m.probe(LegacyUnitName))
+}
+func (m *systemdManager) probe(name string) Probe {
 	p := Probe{}
-	if _, err := os.Stat(m.Path()); err == nil {
+	if _, err := os.Stat(filepath.Join(m.dir, name)); err == nil {
 		p.Installed = true
 	}
-	enabled, _ := m.run("systemctl", "--user", "is-enabled", UnitName)
-	active, _ := m.run("systemctl", "--user", "is-active", UnitName)
+	enabled, _ := m.run("systemctl", "--user", "is-enabled", name)
+	active, _ := m.run("systemctl", "--user", "is-active", name)
 	p.Enabled = firstWord(enabled) == "enabled"
 	p.Active = firstWord(active) == "active"
 	p.Detail = firstWord(active)
@@ -191,6 +210,7 @@ func (m *systemdManager) Probe() Probe {
 // RenderSystemdUnit renders the systemd user unit. It is a pure function of the
 // Unit so the exact bytes that reach ~/.config/systemd/user are testable.
 func RenderSystemdUnit(u Unit) string {
+	u.Env = dualEnv(u.Env)
 	var b strings.Builder
 	b.WriteString("# " + description + "\n")
 	b.WriteString("# Written by `amux provide install`. Settings live in " + u.Config + ";\n")
@@ -259,6 +279,9 @@ func (m *launchdManager) target() string { return fmt.Sprintf("gui/%d/%s", os.Ge
 func (m *launchdManager) domain() string { return fmt.Sprintf("gui/%d", os.Getuid()) }
 
 func (m *launchdManager) Install(u Unit) error {
+	if err := m.remove(LegacyLaunchdLabel); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
 		return err
 	}
@@ -270,7 +293,9 @@ func (m *launchdManager) Install(u Unit) error {
 	}
 	// Reinstall must replace: bootout the old agent (absent is fine) before
 	// bootstrapping the new plist, or launchd keeps serving the stale one.
-	_, _ = m.run("launchctl", "bootout", m.target())
+	if out, err := m.run("launchctl", "bootout", m.target()); err != nil && !absentService(out) {
+		return fmt.Errorf("bootout: %w%s", err, detail(out))
+	}
 	if out, err := m.run("launchctl", "bootstrap", m.domain(), m.Path()); err != nil {
 		// Older macOS (and some sandboxed contexts) only speak load -w.
 		if out2, err2 := m.run("launchctl", "load", "-w", m.Path()); err2 != nil {
@@ -284,22 +309,40 @@ func (m *launchdManager) Install(u Unit) error {
 	return nil
 }
 
-func (m *launchdManager) Uninstall() error {
-	_, _ = m.run("launchctl", "bootout", m.target())
-	_, _ = m.run("launchctl", "unload", "-w", m.Path())
-	if err := os.Remove(m.Path()); err != nil && !os.IsNotExist(err) {
+func (m *launchdManager) remove(label string) error {
+	path := filepath.Join(m.dir, label+".plist")
+	out, err := m.run("launchctl", "bootout", m.domain()+"/"+label)
+	if err != nil && !absentService(out) {
+		// Older launchctl may require unload. Preserve the file if neither works.
+		out2, err2 := m.run("launchctl", "unload", "-w", path)
+		if err2 != nil && !absentService(out2) {
+			return fmt.Errorf("unload %s: %w%s; bootout: %v%s", label, err2, detail(out2), err, detail(out))
+		}
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
+	}
+	return nil
+}
+func (m *launchdManager) Uninstall() error {
+	for _, label := range []string{LegacyLaunchdLabel, LaunchdLabel} {
+		if err := m.remove(label); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 func (m *launchdManager) Probe() Probe {
+	return combineProbes(m.probe(LaunchdLabel), m.probe(LegacyLaunchdLabel))
+}
+func (m *launchdManager) probe(label string) Probe {
 	p := Probe{}
-	if _, err := os.Stat(m.Path()); err == nil {
+	if _, err := os.Stat(filepath.Join(m.dir, label+".plist")); err == nil {
 		p.Installed = true
 		p.Enabled = true // a plist in LaunchAgents is loaded at login by definition
 	}
-	out, err := m.run("launchctl", "print", m.target())
+	out, err := m.run("launchctl", "print", m.domain()+"/"+label)
 	if err != nil {
 		p.Detail = "not loaded"
 		return p
@@ -317,6 +360,7 @@ func (m *launchdManager) Probe() Probe {
 // counterpart, so the XML that lands in ~/Library/LaunchAgents is testable from
 // any platform.
 func RenderLaunchdPlist(u Unit) string {
+	u.Env = dualEnv(u.Env)
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
 	b.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
@@ -380,10 +424,10 @@ func lingerVia(run runner) (enabled, known bool) {
 func LingerHint() string { return "loginctl enable-linger " + currentUser() }
 
 func currentUser() string {
-	if u := os.Getenv("USER"); u != "" {
+	if u := envcompat.Getenv("USER"); u != "" {
 		return u
 	}
-	if u := os.Getenv("LOGNAME"); u != "" {
+	if u := envcompat.Getenv("LOGNAME"); u != "" {
 		return u
 	}
 	return strconv.Itoa(os.Getuid())
@@ -395,7 +439,7 @@ func IsWSL() bool {
 	if runtime.GOOS != "linux" {
 		return false
 	}
-	if os.Getenv("WSL_DISTRO_NAME") != "" || os.Getenv("WSL_INTEROP") != "" {
+	if envcompat.Getenv("WSL_DISTRO_NAME") != "" || envcompat.Getenv("WSL_INTEROP") != "" {
 		return true
 	}
 	b, err := os.ReadFile("/proc/version")
@@ -458,4 +502,66 @@ func detail(out string) string {
 		return ""
 	}
 	return "\n    " + strings.ReplaceAll(out, "\n", "\n    ")
+}
+
+// Only known absent-service diagnostics are idempotent success. Permission,
+// bus and I/O errors must stop migration before a second provider starts.
+func absentService(out string) bool {
+	out = strings.ToLower(out)
+	for _, marker := range []string{"does not exist", "not loaded", "could not find service", "no such process", "unit not found"} {
+		if strings.Contains(out, marker) {
+			return true
+		}
+	}
+	return false
+}
+func combineProbes(current, legacy Probe) Probe {
+	if legacy.Installed || legacy.Enabled || legacy.Active {
+		current.Installed = current.Installed || legacy.Installed
+		current.Enabled = current.Enabled || legacy.Enabled
+		current.Active = current.Active || legacy.Active
+		current.Detail += "; legacy amux: " + legacy.Detail
+	}
+	return current
+}
+
+// MigrateLegacy upgrades an existing provider only; a fresh binary install does
+// not enroll or start a provider. Settings and credentials stay at their paths.
+func MigrateLegacy(execPath string) error {
+	var manager Manager
+	var old Probe
+	switch runtime.GOOS {
+	case "linux":
+		m := newSystemd(systemdDir(), execRun)
+		manager, old = m, m.probe(LegacyUnitName)
+	case "darwin":
+		m := newLaunchd(launchAgentsDir(), execRun)
+		manager, old = m, m.probe(LegacyLaunchdLabel)
+	default:
+		return nil
+	}
+	if !old.Installed && !old.Active && !old.Enabled {
+		return nil
+	}
+	cfg, err := Load()
+	if err != nil {
+		return err
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	return manager.Install(DefaultUnit(execPath, Path()))
+}
+
+func dualEnv(env map[string]string) map[string]string {
+	var entries []string
+	for k, v := range env {
+		entries = append(entries, k+"="+v)
+	}
+	out := make(map[string]string)
+	for _, entry := range envcompat.Merge(entries) {
+		k, v, _ := strings.Cut(entry, "=")
+		out[k] = v
+	}
+	return out
 }

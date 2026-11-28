@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"amux/internal/envcompat"
 )
 
 // ManagedFlag is the `amux device serve` flag the daemon starts its child with.
@@ -40,7 +42,7 @@ func ExecStarter(self, logPath string) Starter {
 		cmd := exec.Command(self, ManagedArgs()...)
 		cmd.Stdout = io.MultiWriter(f, tail)
 		cmd.Stderr = cmd.Stdout
-		cmd.Env = append(withoutEnv(os.Environ(), SupervisorPIDEnv), SupervisorPIDEnv+"="+strconv.Itoa(os.Getpid()))
+		cmd.Env = envcompat.Merge(withoutEnv(envcompat.Environ(), SupervisorPIDEnv), []string{SupervisorPIDEnv + "=" + strconv.Itoa(os.Getpid())})
 		configureChild(cmd)
 		if err := cmd.Start(); err != nil {
 			_ = f.Close()
@@ -172,12 +174,4 @@ func WatchParent(expected int, interval time.Duration, done <-chan struct{}, sto
 	}
 }
 
-func withoutEnv(env []string, key string) []string {
-	out := env[:0:0]
-	for _, kv := range env {
-		if !strings.HasPrefix(kv, key+"=") {
-			out = append(out, kv)
-		}
-	}
-	return out
-}
+func withoutEnv(env []string, key string) []string { return envcompat.Remove(env, key) }

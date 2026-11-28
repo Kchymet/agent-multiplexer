@@ -1,11 +1,11 @@
 #!/bin/sh
-# amux bootstrap installer: installs the latest release.
+# Gwyn by Gwynlith bootstrap installer: installs the latest release.
 #
 #   curl -fsSL https://raw.githubusercontent.com/Kchymet/agent-multiplexer/master/scripts/install.sh | sh
 #
 # It downloads the release binary for this OS/arch, verifies it against the
-# release's SHA256SUMS, atomically installs it to ~/.local/bin/amux (override
-# with AMUX_BINDIR), and installs the shell shim to ~/.config/amux/amux.sh.
+# release's SHA256SUMS, atomically installs it to ~/.local/bin/gwyn (plus an amux alias) (override
+# with AMUX_BINDIR), and installs the shell shim to ~/.config/gwyn/amux.sh.
 # After that, amux keeps itself current: the daemon installs new releases on
 # its own (opt out with `amux config set update.auto off` or
 # AMUX_NO_AUTO_UPDATE=1), and `amux update` installs one on demand.
@@ -17,10 +17,13 @@
 # AMUX_NO_HARNESS_AUTO_UPDATE=1 (which also keeps the daemon from doing it).
 set -eu
 
-REPO_URL=${AMUX_UPDATE_REPO_URL:-https://github.com/Kchymet/agent-multiplexer}
+REPO_URL=${GWYN_UPDATE_REPO_URL-${AMUX_UPDATE_REPO_URL:-https://github.com/Kchymet/agent-multiplexer}}
 REPO_URL=${REPO_URL%/}
-BINDIR=${AMUX_BINDIR:-$HOME/.local/bin}
-CONFDIR=${XDG_CONFIG_HOME:-$HOME/.config}/amux
+BINDIR=${GWYN_BINDIR-${AMUX_BINDIR:-$HOME/.local/bin}}
+[ -n "$BINDIR" ] || { echo "empty install directory" >&2; exit 1; }
+CONFIGROOT=${XDG_CONFIG_HOME:-$HOME/.config}
+CONFDIR=$CONFIGROOT/gwyn
+if [ ! -d "$CONFDIR" ] && [ -d "$CONFIGROOT/amux" ]; then CONFDIR=$CONFIGROOT/amux; fi
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'amux install: %s\n' "$*" >&2; exit 1; }
@@ -85,21 +88,26 @@ got_version=$("$tmp/$asset" version --short) || die "the downloaded binary does 
 mkdir -p "$BINDIR" "$CONFDIR"
 cp "$tmp/$asset" "$BINDIR/.amux.install.$$"
 chmod 0755 "$BINDIR/.amux.install.$$"
-mv -f "$BINDIR/.amux.install.$$" "$BINDIR/amux"
+mv -f "$BINDIR/.amux.install.$$" "$BINDIR/gwyn"
+ln -sfn gwyn "$BINDIR/amux"
 cp "$tmp/amux.sh" "$CONFDIR/.amux.sh.install.$$"
 mv -f "$CONFDIR/.amux.sh.install.$$" "$CONFDIR/amux.sh"
 
+if [ -f "$HOME/Library/LaunchAgents/com.kchymet.amux.provide.plist" ] || [ -f "$CONFIGROOT/systemd/user/amux-provide.service" ]; then
+  "$BINDIR/gwyn" cloud connect --exec "$BINDIR/gwyn" || die "legacy provider migration failed; run gwyn cloud connect after resolving the service error"
+fi
+
 say ""
-say "Installed amux $version -> $BINDIR/amux"
+say "Installed Gwyn $version -> $BINDIR/gwyn (amux compatibility alias)"
 
 # Managed harness installs for the agent CLIs already in use. Best effort: a
 # failure (offline, unsupported platform) leaves your own installs in use and
 # the daemon retries later.
-case ${AMUX_NO_HARNESS_AUTO_UPDATE:-} in
+case ${GWYN_NO_HARNESS_AUTO_UPDATE-${AMUX_NO_HARNESS_AUTO_UPDATE-}} in
 	"" | 0 | false | no | off)
 		say ""
 		say "Setting up amux-managed agent CLIs for the harnesses you use…"
-		"$BINDIR/amux" harness adopt ||
+		"$BINDIR/gwyn" harness adopt ||
 			say "(could not set up managed agent CLIs now; amux keeps using your own and retries in the background)"
 		;;
 esac

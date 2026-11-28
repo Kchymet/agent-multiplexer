@@ -9,6 +9,37 @@ import (
 	"testing"
 )
 
+func TestUpdateEitherExecutableAlias(t *testing.T) {
+	for _, targetName := range []string{"gwyn", "amux"} {
+		t.Run(targetName, func(t *testing.T) {
+			dir := t.TempDir()
+			canonical := filepath.Join(dir, "gwyn")
+			alias := filepath.Join(dir, "amux")
+			if err := os.WriteFile(canonical, []byte("old"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("gwyn", alias); err != nil {
+				t.Fatal(err)
+			}
+			source := filepath.Join(dir, "download")
+			if err := os.WriteFile(source, []byte("new"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := ReplaceFile(filepath.Join(dir, targetName), source, 0755, digest("new")); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{canonical, alias} {
+				if b, err := os.ReadFile(name); err != nil || string(b) != "new" {
+					t.Fatalf("%s: %s %v", name, b, err)
+				}
+			}
+			if link, err := os.Readlink(alias); err != nil || link != "gwyn" {
+				t.Fatalf("alias replaced: %q %v", link, err)
+			}
+		})
+	}
+}
+
 func TestReplaceFileAtomicallySwapsContentAndMode(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "amux")

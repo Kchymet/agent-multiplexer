@@ -20,6 +20,7 @@ import (
 	"amux/internal/direct"
 	"amux/internal/directadmin"
 	"amux/internal/directsvc"
+	"amux/internal/envcompat"
 	"amux/internal/hostbackend"
 	"amux/internal/provider"
 )
@@ -40,8 +41,8 @@ func cmdDirectServe(args []string) error {
 	fs := newCmdFlagSet("device serve")
 	var endpoints, origins multiFlag
 	listen := fs.String("listen", "", "")
-	cert := fs.String("tls-cert", os.Getenv("AMUX_TLS_CERT"), "")
-	key := fs.String("tls-key", os.Getenv("AMUX_TLS_KEY"), "")
+	cert := fs.String("tls-cert", envcompat.Getenv("AMUX_TLS_CERT"), "")
+	key := fs.String("tls-key", envcompat.Getenv("AMUX_TLS_KEY"), "")
 	public := fs.Bool("allow-public-bind", false, "")
 	accessTTL := fs.Duration("access-ttl", 0, "")
 	idle := fs.Duration("idle-ttl", 0, "")
@@ -73,7 +74,7 @@ func cmdDirectServe(args []string) error {
 		}
 		// Ownership first: the daemon named itself before exec, so a daemon
 		// that died before this point is caught here, before anything binds.
-		supervisor, err := directsvc.SupervisorPID(os.Getenv)
+		supervisor, err := directsvc.SupervisorPID(envcompat.Getenv)
 		if err != nil {
 			return err
 		}

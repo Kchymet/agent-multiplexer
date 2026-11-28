@@ -25,6 +25,7 @@ import (
 	"github.com/creack/pty"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"github.com/kchymet/agent-multiplexer/harnessproto"
 )
 
@@ -835,7 +836,7 @@ func (p *Provider) spawn(m harnessproto.MuxMsg) {
 	}
 	cmd := exec.Command(m.Argv[0], m.Argv[1:]...)
 	cmd.Dir = m.Dir
-	cmd.Env = append(stripEnv(os.Environ(), "TMUX", "TERM"), m.Env...)
+	cmd.Env = envcompat.Merge(stripEnv(envcompat.Environ(), "TMUX", "TERM"), m.Env)
 	cols, rows := m.Cols, m.Rows
 	if cols <= 0 {
 		cols = 80
@@ -965,22 +966,7 @@ func (p *Provider) disarmGrace() {
 // ---- helpers ----
 
 // stripEnv removes any KEY=... entries for the given keys (see internal/harness).
-func stripEnv(env []string, keys ...string) []string {
-	out := env[:0:0]
-	for _, e := range env {
-		drop := false
-		for _, k := range keys {
-			if strings.HasPrefix(e, k+"=") {
-				drop = true
-				break
-			}
-		}
-		if !drop {
-			out = append(out, e)
-		}
-	}
-	return out
-}
+func stripEnv(env []string, keys ...string) []string { return envcompat.Remove(env, keys...) }
 
 // stripScheme drops a leading tls: / tls:// from an orchestrator address.
 func stripScheme(addr string) string {

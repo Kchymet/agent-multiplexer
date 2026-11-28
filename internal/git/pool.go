@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"amux/internal/envcompat"
 )
 
 const (
@@ -208,7 +210,7 @@ func poolGitArgs(source string, args ...string) []string {
 
 func poolGitEnv() []string {
 	var env []string
-	for _, entry := range os.Environ() {
+	for _, entry := range envcompat.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		if strings.HasPrefix(key, "GIT_") || key == "SSH_ASKPASS" || key == "PAGER" {
 			continue

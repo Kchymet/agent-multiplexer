@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"amux/internal/envcompat"
 )
 
 // Argv returns the absolute argv to run for kind (with an optional model
@@ -70,7 +72,7 @@ func resolveContext(ctx context.Context, bin string) string {
 	if p, err := exec.LookPath(bin); err == nil {
 		return p
 	}
-	shell := os.Getenv("SHELL")
+	shell := envcompat.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/sh"
 	}
@@ -166,7 +168,7 @@ func atoi(s string) int {
 }
 
 func envOr(key, def string) string {
-	if v := os.Getenv(key); v != "" {
+	if v := envcompat.Getenv(key); v != "" {
 		return v
 	}
 	return def

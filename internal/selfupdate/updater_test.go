@@ -2,6 +2,7 @@ package selfupdate_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +48,61 @@ func newUpdater(t *testing.T, repo *releasetest.Repo, running string) *selfupdat
 
 func release(v string) selfupdate.Manifest {
 	return selfupdate.Manifest{Version: v, DaemonProtocol: 2, DatabaseMaxSchema: 3}
+}
+
+func TestBinaryNameIndependentOfInstalledName(t *testing.T) {
+	for _, name := range []string{"", "amux", "gwyn"} {
+		t.Run(name, func(t *testing.T) {
+			repo := releasetest.New(t)
+			assetName := name
+			if assetName == "" {
+				assetName = "amux"
+			}
+			m := release("0.1.301")
+			repo.Publish(m, map[string][]byte{assetName + "-linux-arm64": fakeBinary(m.Version)}, nil)
+			u := newUpdater(t, repo, "0.1.300")
+			u.BinaryName = name
+			staged, err := u.Fetch(context.Background(), m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := u.Apply(&selfupdate.State{}, staged); err != nil {
+				t.Fatal(err)
+			}
+			if version, err := u.InstalledVersion(context.Background()); err != nil || version != m.Version {
+				t.Fatalf("%s %v", version, err)
+			}
+		})
+	}
+}
+
+func TestMigrationFailureRecordsAlreadyInstalledBinary(t *testing.T) {
+	repo := releasetest.New(t)
+	m := release("0.1.301")
+	repo.Publish(m, map[string][]byte{"amux-linux-arm64": fakeBinary(m.Version)}, nil)
+	u := newUpdater(t, repo, "0.1.300")
+	u.AfterApply = func() error { return errors.New("service permission denied") }
+	staged, err := u.Fetch(context.Background(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Store.Save(selfupdate.State{Installed: "0.1.300", Path: u.Target, Staged: staged}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = u.ApplyPendingStaged()
+	if err == nil || !strings.Contains(err.Error(), "installed 0.1.301") || !strings.Contains(err.Error(), "service permission denied") {
+		t.Fatalf("migration error: %v", err)
+	}
+	st, err := u.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Installed != m.Version || st.Path != u.Target || st.Staged != nil || !strings.Contains(st.LastError, "installed 0.1.301") {
+		t.Fatalf("misleading persisted state: %+v", st)
+	}
+	if version, err := u.InstalledVersion(context.Background()); err != nil || version != m.Version {
+		t.Fatalf("actual binary: %s %v", version, err)
+	}
 }
 
 func TestFetchVerifyApplyEndToEnd(t *testing.T) {

@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 )
 
 var (
@@ -100,7 +101,7 @@ type Config struct {
 	Argv []string
 	// Home is the private CODEX_HOME. Default: Home().
 	Home string
-	// Env is the base environment. Default: os.Environ(). CODEX_HOME, API-key
+	// Env is the base environment. Default: envcompat.Environ(). CODEX_HOME, API-key
 	// and logging variables are always removed or overridden.
 	Env []string
 	// RefreshSkew refreshes a token this long before ExpiresAt. Default 5m.
@@ -150,7 +151,7 @@ func New(cfg Config) (*Provider, error) {
 	}
 	cfg.Home = filepath.Clean(cfg.Home)
 	if cfg.Env == nil {
-		cfg.Env = os.Environ()
+		cfg.Env = envcompat.Environ()
 	}
 	if cfg.RefreshSkew <= 0 {
 		cfg.RefreshSkew = 5 * time.Minute

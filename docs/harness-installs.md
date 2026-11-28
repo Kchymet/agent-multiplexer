@@ -51,7 +51,7 @@ builds as their primary install path, and both publish checksums for them.
 ## Layout and switching versions
 
 ```
-~/.local/share/amux/harnesses/        ($XDG_DATA_HOME/amux/harnesses)
+~/.local/share/gwyn/harnesses/        ($XDG_DATA_HOME/gwyn/harnesses)
   claude/
     2.1.311/bin/claude                one directory per version, never modified
     2.1.325/bin/claude
@@ -280,3 +280,5 @@ ways.
 - Hermes and any other harness can only use the override or PATH.
 - Harness updates never require a daemon restart. amux's own updates are
   separate (see [versioning.md](versioning.md)) and use the same safe point.
+
+Gwyn uses these paths for fresh installations; existing amux directories remain in use when the Gwyn directory is absent. See [rename compatibility](rename-gwyn.md).

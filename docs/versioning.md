@@ -66,8 +66,8 @@ this platform's binary from that exact tag, verifies it against the release's
 `SHA256SUMS`, runs it (`version --short`) to confirm it executes here, and then
 renames it over the running executable (symlinks resolved; same directory, so
 the replace is atomic and processes running the old binary keep its inode). It
-refreshes `~/.config/amux/amux.sh` from the same release. Update state lives in
-`~/.local/state/amux/update/` and is serialized by a lock, so the CLI and the
+refreshes `~/.config/gwyn/amux.sh` from the same release. Update state lives in
+`~/.local/state/gwyn/update/` and is serialized by a lock, so the CLI and the
 daemon never update at once.
 
 ### The daemon and running agents
@@ -179,3 +179,5 @@ matching, evolve the single protocol number into advertised supported ranges (or
 a negotiated version list) while keeping this query shape additive. Database
 migrations should remain forward-only, idempotent, and set `user_version` only
 after the corresponding migration succeeds.
+
+Gwyn uses these paths for fresh installations; existing amux directories remain in use when the Gwyn directory is absent. See [rename compatibility](rename-gwyn.md).
