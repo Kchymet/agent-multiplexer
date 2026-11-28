@@ -1,6 +1,6 @@
-# amux shell shim — source this from ~/.zshrc (and/or ~/.bashrc).
+# Gwyn shell shim (amux-compatible) — source this from ~/.zshrc (and/or ~/.bashrc).
 #
-#   [ -f "$HOME/.config/amux/amux.sh" ] && . "$HOME/.config/amux/amux.sh"
+#   [ -f "$HOME/.config/gwyn/amux.sh" ] && . "$HOME/.config/gwyn/amux.sh"
 #
 # On an interactive shell that is NOT already inside tmux, it replaces the shell
 # with the amux native TUI. Escape hatches:
@@ -17,14 +17,20 @@ _amux_autostart() {
   esac
 
   # Respect opt-out and don't nest inside tmux (run `amux` by hand there).
-  [ -n "$AMUX_SKIP" ] && return
-  [ -n "$TMUX" ] && return
+  [ -n "${GWYN_SKIP-${AMUX_SKIP-}}" ] && return
+  [ -n "${TMUX-}" ] && return
 
   # Need the binary and a real terminal.
-  command -v amux >/dev/null 2>&1 || return
+  if command -v gwyn >/dev/null 2>&1; then
+    _gwyn_command=gwyn
+  elif command -v amux >/dev/null 2>&1; then
+    _gwyn_command=amux
+  else
+    return
+  fi
   [ -t 1 ] || return
 
-  exec amux
+  exec "$_gwyn_command"
 }
 
 _amux_autostart

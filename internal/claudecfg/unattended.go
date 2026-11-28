@@ -3,10 +3,10 @@ package claudecfg
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"strings"
 
 	"amux/internal/cfghome"
+	"amux/internal/envcompat"
 	"amux/internal/hostprep"
 )
 
@@ -54,7 +54,7 @@ const (
 // LaunchPermissionMode is the --permission-mode amux launches Claude with: auto
 // by default, AMUX_PERMISSION_MODE to override, "" when the flag is omitted.
 func LaunchPermissionMode() string {
-	pm := os.Getenv(PermissionModeEnv)
+	pm := envcompat.Getenv(PermissionModeEnv)
 	switch pm {
 	case "":
 		return "auto"

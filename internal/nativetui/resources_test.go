@@ -107,7 +107,7 @@ func TestRailRowsShowResourceColumns(t *testing.T) {
 		t.Fatalf("idle row = %q", sel)
 	}
 	top := ansi.Strip(m.renderTopBorder())
-	if !strings.Contains(top, " amux  48% 180M") {
+	if !strings.Contains(top, " Gwyn  48% 180M") {
 		t.Fatalf("top border lacks amux overhead: %q", top)
 	}
 }
@@ -145,7 +145,7 @@ func TestResourcesPanel(t *testing.T) {
 	out := ansi.Strip(m.renderMain())
 	for _, want := range []string{
 		"Resources · by CPU",
-		"amux 48% 180M · daemon 1.2% 80M · provide 0.3% 40M · tui 45% 60M · sampler 0.4%",
+		"Gwyn 48% 180M · daemon 1.2% 80M · provide 0.3% 40M · tui 45% 60M · sampler 0.4%",
 		"host 400% of 16 CPUs",
 		"CPU%    MEM  PROCS  SESSION",
 		"250%   2.0G      9  wg1/ag1 · build",

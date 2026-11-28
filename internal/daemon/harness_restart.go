@@ -16,6 +16,7 @@ import (
 	"amux/internal/codexapp"
 	"amux/internal/core"
 	"amux/internal/engine"
+	"amux/internal/envcompat"
 	"amux/internal/harnessbin"
 	"amux/internal/hostprep"
 	"amux/internal/panespec"
@@ -245,7 +246,7 @@ func runtimeAlive(rt any) bool {
 // harnesses.<kind>.bin) or the absence of a managed install means a restart
 // would not move the session onto a managed version.
 func activeManagedVersion(kind string, s harnessbin.Settings) (string, bool) {
-	if os.Getenv("AMUX_"+strings.ToUpper(kind)+"_BIN") != "" || s.Kind(kind).Bin != "" {
+	if envcompat.Getenv("AMUX_"+strings.ToUpper(kind)+"_BIN") != "" || s.Kind(kind).Bin != "" {
 		return "", false
 	}
 	_, v, ok := harnessbin.ActiveBin(kind)

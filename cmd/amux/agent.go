@@ -16,6 +16,7 @@ import (
 	"amux/internal/agent"
 	"amux/internal/claudecfg"
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/sessionreport"
 	"amux/internal/sessionrpc"
 )
@@ -165,7 +166,7 @@ func cmdAgentModel(args []string) error {
 	cmd.Stdin = io.MultiReader(bytes.NewReader(input), os.Stdin)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	cmd.Env = os.Environ()
+	cmd.Env = envcompat.Environ()
 	_ = cmd.Run()
 	return nil
 }
@@ -457,7 +458,7 @@ func cmdAgentSessions(args []string) error {
 	}
 
 	var rows []sessionRow
-	if restrictedSessionClient(os.Getenv) {
+	if restrictedSessionClient(envcompat.Getenv) {
 		cursor := ""
 		for {
 			var page core.AgentSessionsPage

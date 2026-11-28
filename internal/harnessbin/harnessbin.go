@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 )
 
 // Kinds are the harnesses amux can install. Hermes and other harnesses keep the
@@ -305,7 +306,7 @@ func (m *Manager) verify(ctx context.Context, bin string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
-	cmd.Env = append(os.Environ(), "DISABLE_AUTOUPDATER=1")
+	cmd.Env = append(envcompat.Environ(), "DISABLE_AUTOUPDATER=1")
 	// Without a WaitDelay, Output keeps waiting for stdout to reach EOF after
 	// the timeout kills bin, so a helper process that inherited the pipe would
 	// hang the install (and the daemon's adoption) indefinitely.

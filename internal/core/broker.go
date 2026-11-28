@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"amux/internal/envcompat"
 )
 
 // The broker is the amux daemon/host that owns a set of sessions. Several
@@ -45,7 +47,7 @@ var (
 // first use. It is always a valid, non-empty single git ref component.
 func BrokerID() string {
 	brokerOnce.Do(func() {
-		if testing.Testing() && os.Getenv(BrokerIDEnv) == "" {
+		if testing.Testing() && envcompat.Getenv(BrokerIDEnv) == "" {
 			// Test binaries never touch the user's data dir or depend on the
 			// machine's hostname.
 			brokerID = TestBrokerID
@@ -69,7 +71,7 @@ func SetBrokerIDForTest(id string) (restore func()) {
 }
 
 func resolveBrokerID(path string) string {
-	if v := SanitizeBrokerID(os.Getenv(BrokerIDEnv)); v != "" {
+	if v := SanitizeBrokerID(envcompat.Getenv(BrokerIDEnv)); v != "" {
 		return v
 	}
 	if b, err := os.ReadFile(path); err == nil {

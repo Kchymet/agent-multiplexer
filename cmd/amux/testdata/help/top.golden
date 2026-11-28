@@ -1,4 +1,4 @@
-amux — AI-native terminal control plane
+amux — Gwyn by Gwynlith — AI-native terminal control plane
 
 usage: amux [command] [flags]
 
@@ -33,6 +33,8 @@ flags:
   --all-help     print the entire help tree: every command, flag, action and example
   -v, --version  print CLI, daemon and database versions (same as amux version)
 
-Set AMUX_SKIP=1 in your shell to bypass auto-launch.
+Gwyn uses the same commands through gwyn and its amux compatibility alias.
+Help retains amux spellings; every AMUX_X also accepts GWYN_X (which wins, even empty).
+Set GWYN_SKIP=1 in your shell to bypass auto-launch.
 
 Run 'amux <command> --help' for details. 'amux help --all' prints everything.

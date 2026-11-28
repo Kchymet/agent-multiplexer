@@ -16,6 +16,7 @@ import (
 
 	"amux/internal/agent"
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/gh"
 	"amux/internal/git"
 	"amux/internal/harnessbin"
@@ -274,7 +275,7 @@ func cmdDoctor() error {
 	// Terminal hotkeys: the native TUI's Alt/Option bindings only work when the
 	// terminal encodes Option as ESC-prefixed Meta. Best-effort and never fatal;
 	// silent when there's nothing to say (non-macOS or an unrecognized terminal).
-	if lines := checkHotkeys(os.Getenv, iterm2OptionKeySends); len(lines) != 0 {
+	if lines := checkHotkeys(envcompat.Getenv, iterm2OptionKeySends); len(lines) != 0 {
 		fmt.Println("\nTerminal")
 		for _, l := range lines {
 			fmt.Println(l)
@@ -283,7 +284,7 @@ func cmdDoctor() error {
 
 	// Hyperlinks: a tmux around the TUI strips agents' OSC 8 links unless its
 	// terminal-features enable them (doctor_hyperlinks.go). Silent outside tmux.
-	if lines := checkHyperlinks(os.Getenv, tmuxClientFeatures); len(lines) != 0 {
+	if lines := checkHyperlinks(envcompat.Getenv, tmuxClientFeatures); len(lines) != 0 {
 		fmt.Println("\nLinks")
 		for _, l := range lines {
 			fmt.Println(l)
@@ -664,7 +665,7 @@ func resolveCmd(ctx context.Context, bin string) (path, via string) {
 	if p, err := exec.LookPath(bin); err == nil {
 		return p, ""
 	}
-	shell := os.Getenv("SHELL")
+	shell := envcompat.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/sh"
 	}

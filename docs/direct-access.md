@@ -206,7 +206,7 @@ instead of serving. On Linux the kernel also signals it. This way a stale
 listener never keeps holding the direct store.
 
 **Readiness belongs to the child.** Once its listener and admin socket are up,
-the child writes `~/.local/state/amux/direct-managed-ready.json` with its pid,
+the child writes `~/.local/state/gwyn/direct-managed-ready.json` with its pid,
 server id and configuration fingerprint. The daemon removes the marker before
 every start and after every exit, so a marker left by an earlier child cannot
 match a new one that reuses its pid. `enable` and `status` call the
@@ -222,7 +222,7 @@ never counts as the managed listener being ready.
   the live server identity and cloud policy, and whether the provider is
   advertising enrollment.
 - `amux device logs [-n lines]` shows the listener's log
-  (`~/.local/state/amux/direct.log`, rotated at 8 MiB).
+  (`~/.local/state/gwyn/direct.log`, rotated at 8 MiB).
 - `amux device disable` turns the listener off and keeps its settings for the
   next `enable`.
 - `amux config ls` and `amux config get direct.enabled` show the setting.
@@ -293,7 +293,7 @@ requests one:
 
 1. **amux's managed store.** It reuses the store's current pair for the name
    if more than 30 days remain.
-2. **An existing pair in `~/.config/amux/tls/`.** For example `server.crt` and
+2. **An existing pair in `~/.config/gwyn/tls/`.** For example `server.crt` and
    `server.key`. The pair must cover the name, have a matching key, chain to a
    public root, and have more than 30 days left. It is *copied* into the
    store; the original files are only read, never changed.
@@ -301,7 +301,7 @@ requests one:
    `/localapi/v0/cert/<name>?type=pair`. tailscaled obtains it from Let's
    Encrypt and caches it.
 
-The store is `~/.config/amux/tls/tailnet/<name>/`:
+The store is `~/.config/gwyn/tls/tailnet/<name>/`:
 
 - each pair is a version directory `v<time>/` (mode 0700) with `cert.pem` and
   `key.pem` (0600)
@@ -476,7 +476,7 @@ depends on the control server: when it offers no certificate names, `enable
 The admin socket is `admin.sock` in the direct state directory. The CLI and the
 running server talk over it.
 
-**Location.** The directory is `~/.local/state/amux/direct/v1`. It is resolved
+**Location.** The directory is `~/.local/state/gwyn/direct/v1`. It is resolved
 from the login account, not `$HOME`, with mode 0700 and files 0600. Pane
 sandboxes never mount it (`TestManifestNeverMountsDirectState`).
 
@@ -1527,3 +1527,5 @@ attaches this record and the host's `amux device status --json`. Matching
     "Headscale enrollment missing".
   - **Other browsers and tailnets.** End-to-end behaviour must be verified
     before support is claimed.
+
+Gwyn uses these paths for fresh installations; existing amux directories remain in use when the Gwyn directory is absent. See [rename compatibility](rename-gwyn.md).

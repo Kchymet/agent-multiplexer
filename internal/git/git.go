@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"amux/internal/envcompat"
 )
 
 const (
@@ -27,7 +29,7 @@ func runEnv(ctx context.Context, dir string, extraEnv []string, args ...string) 
 }
 
 func runEnvInput(ctx context.Context, dir string, extraEnv []string, input []byte, args ...string) (string, error) {
-	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
+	env := append(envcompat.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
 	env = append(env, extraEnv...)
 	return runExactEnvInput(ctx, dir, env, input, args...)
 }

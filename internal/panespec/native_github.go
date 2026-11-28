@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"amux/internal/credentialbroker"
+	"amux/internal/envcompat"
 
 	"github.com/cli/go-gh/v2/pkg/config"
 )
@@ -88,7 +89,7 @@ func nativeGitHubEnv(toolDir string) []string {
 		return nil
 	}
 	env := []string{"GH_CONFIG_DIR=" + config.ConfigDir(), "GIT_CONFIG_GLOBAL=" + filepath.Join(toolDir, "gitconfig")}
-	if host := os.Getenv("GH_HOST"); host != "" {
+	if host := envcompat.Getenv("GH_HOST"); host != "" {
 		env = append(env, "GH_HOST="+host)
 	}
 	return env

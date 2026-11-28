@@ -17,6 +17,7 @@ import (
 	"amux/internal/cfghome"
 	"amux/internal/claudegoal"
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/git"
 	"amux/internal/hostprep"
 	"amux/internal/skills"
@@ -810,7 +811,7 @@ func AgentEnv(s store.Session) []string {
 		// pane cannot write the user's own install anyway.
 		env = append(env, "DISABLE_AUTOUPDATER=1")
 	}
-	return env
+	return envcompat.Merge(env)
 }
 
 // AgentWorkdir is the directory the editor and terminal panes run in. An agent

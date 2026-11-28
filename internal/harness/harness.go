@@ -9,12 +9,13 @@ package harness
 import (
 	"os"
 	"os/exec"
-	"strings"
 	"sync"
 
 	"github.com/creack/pty"
 
 	"github.com/kchymet/agent-multiplexer/harnessproto"
+
+	"amux/internal/envcompat"
 )
 
 type pane struct {
@@ -70,7 +71,7 @@ func (h *harness) spawn(m harnessproto.MuxMsg) {
 	// The harness supplies the local execution environment (PATH etc.); the mux
 	// supplies the agent-specific vars. $TMUX/$TERM are reset so a fresh terminal
 	// is presented regardless of where the harness runs.
-	cmd.Env = append(stripEnv(os.Environ(), "TMUX", "TERM"), m.Env...)
+	cmd.Env = envcompat.Merge(stripEnv(envcompat.Environ(), "TMUX", "TERM"), m.Env)
 	cols, rows := m.Cols, m.Rows
 	if cols <= 0 {
 		cols = 80
@@ -153,19 +154,4 @@ func (h *harness) sendExit(id, errMsg string) {
 }
 
 // stripEnv removes any KEY=... entries for the given keys.
-func stripEnv(env []string, keys ...string) []string {
-	out := env[:0:0]
-	for _, e := range env {
-		drop := false
-		for _, k := range keys {
-			if strings.HasPrefix(e, k+"=") {
-				drop = true
-				break
-			}
-		}
-		if !drop {
-			out = append(out, e)
-		}
-	}
-	return out
-}
+func stripEnv(env []string, keys ...string) []string { return envcompat.Remove(env, keys...) }

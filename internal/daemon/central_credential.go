@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"strconv"
 	"strings"
 
@@ -14,6 +13,7 @@ import (
 	"amux/internal/amuxcfg"
 	"amux/internal/centralauth"
 	"amux/internal/claudecfg"
+	"amux/internal/envcompat"
 	"amux/internal/sessionrpc"
 	"amux/internal/store"
 )
@@ -101,7 +101,7 @@ func (r *sessionRuntime) dispatchCentralCredential(ctx context.Context, request 
 	}
 	// Settings or inherited variables that would outrank or redirect the token
 	// mean the user intends another method: never deliver into that launch.
-	if sp, ok := agent.HarnessFor(s.Agent).Config(s); ok && len(claudecfg.CentralConflicts(sp, s.Dir, os.Environ())) > 0 {
+	if sp, ok := agent.HarnessFor(s.Agent).Config(s); ok && len(claudecfg.CentralConflicts(sp, s.Dir, envcompat.Environ())) > 0 {
 		return rpcDenied("central_credential_conflict"), nil
 	}
 	binding, profile, err := accounts.Delivery(s.ID, "claude")

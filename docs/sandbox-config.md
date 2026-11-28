@@ -519,7 +519,7 @@ New settings take effect only when the process is relaunched.
 
 Because a copy could otherwise drift from the template in silence, amux records
 what each copy was seeded with — a manifest of content hashes, kept under amux's
-state dir (`~/.local/state/amux/cfghome/`), which is *not* bound into any
+state dir (`~/.local/state/gwyn/cfghome/`), which is *not* bound into any
 sandbox, so an agent cannot rewrite its own baseline. Comparing copy, template,
 and manifest attributes every difference:
 
@@ -645,3 +645,5 @@ daemon socket exception or sandbox escalation is required. `name`/`label` and
 read-only host discovery query. This query grants neither sibling mounts nor
 cross-session write access. See [the dispatcher and transport audit](agent-cli-sandbox.md)
 for flags, hook compatibility, restart/receipt semantics and validation limits.
+
+Gwyn uses these paths for fresh installations; existing amux directories remain in use when the Gwyn directory is absent. See [rename compatibility](rename-gwyn.md).

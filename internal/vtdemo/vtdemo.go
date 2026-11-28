@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"amux/internal/clipboard"
+	"amux/internal/envcompat"
 	"amux/internal/vterm"
 )
 
@@ -66,7 +67,7 @@ func (m *model) ensureStarted() {
 	})
 	m.term.OnClipboard(m.clip.Copy)
 	cmd := exec.Command(m.args[0], m.args[1:]...)
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	cmd.Env = append(envcompat.Environ(), "TERM=xterm-256color")
 	if err := m.term.Start(cmd); err != nil {
 		m.err = err
 	}

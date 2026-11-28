@@ -17,10 +17,15 @@ import (
 
 // Updater downloads, verifies and installs releases for one target binary.
 type Updater struct {
-	Source  Source
-	Store   Store
-	Running Manifest // the running build's own contracts
-	Target  string   // binary to replace (resolved executable)
+	// BinaryName selects release assets, independently of the installed filename.
+	// Empty preserves the historical amux asset name.
+	BinaryName string
+	// AfterApply migrates host integration after installing the executable.
+	AfterApply func() error
+	Source     Source
+	Store      Store
+	Running    Manifest // the running build's own contracts
+	Target     string   // binary to replace (resolved executable)
 	// ShimPath is where the shell shim lives (config dir/amux.sh); empty skips it.
 	ShimPath string
 	GOOS     string
@@ -65,7 +70,14 @@ func (u *Updater) Fetch(ctx context.Context, m Manifest) (*Staged, error) {
 		return nil, err
 	}
 	goos, goarch := u.platform()
-	asset := BinaryAsset(goos, goarch)
+	name := u.BinaryName
+	if name == "" {
+		name = "amux"
+	}
+	if name != "amux" && name != "gwyn" {
+		return nil, fmt.Errorf("unsupported update binary name %q", name)
+	}
+	asset := name + "-" + goos + "-" + goarch
 	want, ok := sums[asset]
 	if !ok {
 		return nil, fmt.Errorf("release %s has no %s asset for this platform", m.Version, asset)
@@ -153,6 +165,13 @@ func (u *Updater) Apply(st *State, staged *Staged) error {
 		st.Staged = nil
 	}
 	u.cleanStaging(st)
+	// Replacement already succeeded. Callers persist this installed state even
+	// when integration migration fails; never report the old binary as installed.
+	if u.AfterApply != nil {
+		if err := u.AfterApply(); err != nil {
+			return fmt.Errorf("installed %s at %s, but provider service migration failed: %w", staged.Version, u.Target, err)
+		}
+	}
 	return nil
 }
 

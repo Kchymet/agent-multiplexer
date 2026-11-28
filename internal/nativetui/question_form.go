@@ -478,7 +478,7 @@ func formDeliveryWords(f harnessproto.Form) string {
 		}
 		return s
 	case harnessproto.DeliveryKeys:
-		return "amux answers the dialog in the agent's pane"
+		return "Gwyn answers the dialog in the agent's pane"
 	}
 	return "answer this in the agent's pane"
 }

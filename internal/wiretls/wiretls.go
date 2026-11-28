@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+
+	"amux/internal/envcompat"
 )
 
 // Env vars for TLS material, mirroring amux's other AMUX_* config knobs.
@@ -54,7 +56,7 @@ func ServerConfig(certFile, keyFile, clientCAFile string) (*tls.Config, error) {
 
 // ServerConfigFromEnv builds a ServerConfig from the AMUX_TLS_* env vars.
 func ServerConfigFromEnv() (*tls.Config, error) {
-	return ServerConfig(os.Getenv(EnvCert), os.Getenv(EnvKey), os.Getenv(EnvClientCA))
+	return ServerConfig(envcompat.Getenv(EnvCert), envcompat.Getenv(EnvKey), envcompat.Getenv(EnvClientCA))
 }
 
 // ClientConfig builds a TLS config that verifies the server against the system
@@ -77,7 +79,7 @@ func ClientConfig(caFile, serverName string) (*tls.Config, error) {
 // Dial opens a TLS connection to addr (host:port) verifying per ClientConfig,
 // reading the optional private CA and server-name override from the environment.
 func Dial(network, addr string) (net.Conn, error) {
-	return DialCA(network, addr, os.Getenv(EnvCA), os.Getenv(EnvServer))
+	return DialCA(network, addr, envcompat.Getenv(EnvCA), envcompat.Getenv(EnvServer))
 }
 
 // DialCA is Dial with explicit CA file and server-name override, for callers

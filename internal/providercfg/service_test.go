@@ -136,6 +136,7 @@ func TestSystemdInstall(t *testing.T) {
 		t.Errorf("unit on disk differs from Render")
 	}
 	want := []string{
+		"systemctl --user disable --now " + LegacyUnitName,
 		"systemctl --user daemon-reload",
 		"systemctl --user enable --now " + UnitName,
 		// enable --now no-ops on an already-running service, so a reinstall over an

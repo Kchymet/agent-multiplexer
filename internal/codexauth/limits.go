@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	hp "github.com/kchymet/agent-multiplexer/harnessproto"
-	"os"
 	"path/filepath"
 	"sort"
 	"time"
+
+	"amux/internal/envcompat"
 )
 
 // RateLimits reads native subscription windows, never inferring them from token
@@ -104,7 +105,7 @@ func ReadRateLimits(ctx context.Context, cfg Config) (hp.AccountLimits, error) {
 		return out, errors.New("native_limits_unavailable")
 	}
 	if cfg.Env == nil {
-		cfg.Env = os.Environ()
+		cfg.Env = envcompat.Environ()
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now

@@ -2,6 +2,7 @@ package codexapp
 
 import (
 	"amux/internal/accounts"
+	"amux/internal/envcompat"
 	"context"
 	"encoding/json"
 	"errors"
@@ -371,6 +372,9 @@ func (s *Supervisor) Start(ctx context.Context, wrappedArgv []string) error {
 		return errors.New("codexapp: no endpoint")
 	}
 	if p := unixEndpointPath(s.cfg.Endpoint); p != "" {
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			return fmt.Errorf("codexapp: socket directory: %w", err)
+		}
 		_ = os.Remove(p) // a stale socket from a prior run blocks the listener bind
 	}
 
@@ -380,7 +384,7 @@ func (s *Supervisor) Start(ctx context.Context, wrappedArgv []string) error {
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = s.cfg.Dir
-	launchEnv, err := appServerEnvironment(os.Environ(), s.cfg.Env, s.cfg.ModelAccess)
+	launchEnv, err := appServerEnvironment(envcompat.Environ(), s.cfg.Env, s.cfg.ModelAccess)
 	if err != nil {
 		return fmt.Errorf("codexapp: build app-server environment: %w", err)
 	}

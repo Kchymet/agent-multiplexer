@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"amux/internal/credentialbroker"
+	"amux/internal/envcompat"
 	"amux/internal/sessionrpc"
 
 	"github.com/cli/go-gh/v2/pkg/auth"
@@ -63,7 +64,7 @@ func credentialGitHub(args []string) int {
 		os.Setenv(key, token)
 		os.Setenv("GH_HOST", host)
 	}
-	if err := syscall.Exec(native, append([]string{"gh"}, args...), os.Environ()); err != nil {
+	if err := syscall.Exec(native, append([]string{"gh"}, args...), envcompat.Environ()); err != nil {
 		fmt.Fprintln(os.Stderr, "amux: cannot execute the host GitHub CLI")
 		return 1
 	}
@@ -73,7 +74,7 @@ func credentialGitHub(args []string) int {
 func githubToken(host string, read func(string) (string, error)) (string, error) {
 	key, fallback := credentialbroker.GitHubTokenKeys(host)
 	for _, name := range []string{key, fallback} {
-		if token := os.Getenv(name); token != "" {
+		if token := envcompat.Getenv(name); token != "" {
 			return token, nil
 		}
 	}
@@ -175,7 +176,7 @@ func githubCommandHost(args []string) (string, error) {
 	}
 	if githubUsesRepository(args) {
 		if repo == "" {
-			repo = os.Getenv("GH_REPO")
+			repo = envcompat.Getenv("GH_REPO")
 		}
 		if len(args) >= 3 && args[0] == "repo" && (args[1] == "clone" || args[1] == "view" || args[1] == "fork") && !strings.HasPrefix(args[2], "-") {
 			repo = args[2]

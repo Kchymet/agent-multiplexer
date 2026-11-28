@@ -1,7 +1,7 @@
 # Publishes a GitHub Release for every push to master that passes CI.
 #
 # Each release is tagged v0.1.<first-parent commit count> (scripts/version.sh)
-# and carries one binary per supported platform (amux-<os>-<arch>), the shell
+# and carries both names per supported platform (gwyn-<os>-<arch>, amux-<os>-<arch>), the shell
 # shim (amux.sh), the release manifest (amux-release.json: version, daemon
 # protocol, database schema range — printed by the built binary itself) and a
 # SHA256SUMS covering them. `make release-assets` builds every binary with the
@@ -46,7 +46,7 @@ jobs:
       - name: release version
         id: version
         run: |
-          version=$(AMUX_RELEASE=1 sh scripts/version.sh)
+          version=$(GWYN_RELEASE=1 AMUX_RELEASE=1 sh scripts/version.sh)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
           if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -80,16 +80,17 @@ jobs:
           fi
           subject=$(git log -1 --format=%s "$HEAD_SHA")
           {
-            echo "amux $VERSION — built from $HEAD_SHA"
+            echo "Gwyn $VERSION — built from $HEAD_SHA"
             echo
             echo "$subject"
             echo
             echo 'Install: `curl -fsSL https://raw.githubusercontent.com/'"$GITHUB_REPOSITORY"'/master/scripts/install.sh | sh`'
             echo 'Update an existing install: `amux update` (the daemon also updates itself; see docs/versioning.md).'
           } > "$RUNNER_TEMP/notes.md"
+          # Upload all assets, including both gwyn-* and legacy amux-* names.
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --target "$HEAD_SHA" \
-            --title "amux $VERSION" \
+            --title "Gwyn $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             --latest="$latest"

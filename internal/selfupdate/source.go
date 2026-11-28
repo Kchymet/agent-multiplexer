@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
+
+	"amux/internal/envcompat"
 )
 
 // DefaultRepoURL is where amux releases are published.
@@ -34,7 +35,7 @@ type Source struct {
 
 // DefaultSource is the configured release repository.
 func DefaultSource() Source {
-	url := strings.TrimSpace(os.Getenv(RepoURLEnv))
+	url := strings.TrimSpace(envcompat.Getenv(RepoURLEnv))
 	if url == "" {
 		url = DefaultRepoURL
 	}

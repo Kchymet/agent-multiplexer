@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf16"
+
+	"amux/internal/envcompat"
 )
 
 // toolTimeout bounds one clipboard tool run; powershell.exe's cold start is the
@@ -81,8 +83,8 @@ const psSetClipboard = "$b=[Console]::In.ReadToEnd().Trim(); " +
 // route to out. out must be safe to write concurrently with whatever else draws
 // on the terminal (see SerialFile).
 func New(out io.Writer) *Copier {
-	return newCopier(out, os.Getenv, runTool, func() []Tool {
-		return Tools(runtime.GOOS, os.Getenv, exec.LookPath, isWSL(os.Getenv))
+	return newCopier(out, envcompat.Getenv, runTool, func() []Tool {
+		return Tools(runtime.GOOS, envcompat.Getenv, exec.LookPath, isWSL(envcompat.Getenv))
 	})
 }
 

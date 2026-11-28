@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"amux/internal/envcompat"
 	"amux/internal/hostprep"
 	"amux/internal/prefixcache"
 )
@@ -38,7 +39,7 @@ type Home string
 
 // UserHome is the user's own Codex home: $CODEX_HOME, or ~/.codex when unset.
 func UserHome() Home {
-	if d := os.Getenv("CODEX_HOME"); d != "" {
+	if d := envcompat.Getenv("CODEX_HOME"); d != "" {
 		return Home(d)
 	}
 	home, _ := os.UserHomeDir()

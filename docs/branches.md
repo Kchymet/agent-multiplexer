@@ -22,7 +22,7 @@ The broker id is resolved once per daemon process:
 
 1. `AMUX_BROKER_ID`, when set, wins for that process (it is not persisted).
 2. Otherwise the id saved in `<data dir>/broker-id`
-   (`~/.local/share/amux/broker-id`, or `$XDG_DATA_HOME/amux/broker-id`).
+   (`~/.local/share/gwyn/broker-id`, or `$XDG_DATA_HOME/gwyn/broker-id`).
 3. Otherwise amux derives one from the short hostname (`devbox.local` →
    `devbox`; a random `broker-<hex>` when the hostname is empty or
    `localhost`) and saves it to that file, so a later hostname change does not
@@ -58,3 +58,5 @@ Sessions on an older scheme keep working unchanged: their worktrees stay on the
 stored branch, the PR watcher and open-PR guard match their stored branch, and
 `core.ParseBranch` / `amux doctor` decode all three. An agent may push sibling
 branches named `<branch>-<suffix>`; those belong to the same session.
+
+Gwyn uses these paths for fresh installations; existing amux directories remain in use when the Gwyn directory is absent. See [rename compatibility](rename-gwyn.md).

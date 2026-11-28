@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/panespec"
 	"amux/internal/providercfg"
 )
@@ -190,7 +191,7 @@ func isWindowsBinary(s string) bool {
 // resolveCmd, and the panespec scope rules for what a pane can see.
 func probeBrowser(ctx context.Context, daemonUp bool) browserProbe {
 	p := browserProbe{
-		shell:  os.Getenv("BROWSER"),
+		shell:  envcompat.Getenv("BROWSER"),
 		wsl:    providercfg.IsWSL(),
 		darwin: runtime.GOOS == "darwin",
 		jailed: panespec.Jailed(),
@@ -249,10 +250,14 @@ func daemonEnv(key string) (value string, ok bool) {
 // lookupEnviron finds key in a NUL-separated KEY=VALUE block (the /proc environ
 // format); "" when absent.
 func lookupEnviron(environ []byte, key string) string {
-	for _, kv := range strings.Split(string(environ), "\x00") {
-		if v, found := strings.CutPrefix(kv, key+"="); found {
-			return v
+	lookup := func(name string) (string, bool) {
+		for _, kv := range strings.Split(string(environ), "\x00") {
+			if v, found := strings.CutPrefix(kv, name+"="); found {
+				return v, true
+			}
 		}
+		return "", false
 	}
-	return ""
+	value, _ := envcompat.LookupWith(lookup, key)
+	return value
 }

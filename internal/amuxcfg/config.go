@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 )
 
 // Read preserves sections owned by other settings (including unknown ones).
@@ -139,7 +140,7 @@ type Control struct {
 // legacy PTY behavior; only "pty" is a recognized explicit disable.
 func ResolveCodexControl() (Control, error) {
 	c := Control{ConfigPath: core.ConfigPath(), Effective: PTY, Source: "default"}
-	c.Override, c.OverrideSet = os.LookupEnv(ControlEnv)
+	c.Override, c.OverrideSet = envcompat.LookupEnv(ControlEnv)
 	var err error
 	c.Persisted, err = CodexControl()
 	if err != nil {

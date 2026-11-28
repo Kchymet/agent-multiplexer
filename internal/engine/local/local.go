@@ -20,6 +20,7 @@ import (
 
 	"amux/internal/clipboard"
 	"amux/internal/engine"
+	"amux/internal/envcompat"
 	"amux/internal/launchenv"
 	"amux/internal/termmodes"
 	"amux/internal/vterm"
@@ -39,7 +40,7 @@ const defaultKillGrace = 4 * time.Second
 
 // killGrace returns the SIGTERM→SIGKILL grace period, honoring $AMUX_KILL_GRACE.
 func killGrace() time.Duration {
-	if v := os.Getenv("AMUX_KILL_GRACE"); v != "" {
+	if v := envcompat.Getenv("AMUX_KILL_GRACE"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d >= 0 {
 			return d
 		}
@@ -61,7 +62,7 @@ func ShutdownBudget() time.Duration { return shutdownGrace() + killGrace() }
 
 // shutdownGrace returns the wait-for-idle budget, honoring $AMUX_SHUTDOWN_GRACE.
 func shutdownGrace() time.Duration {
-	if v := os.Getenv("AMUX_SHUTDOWN_GRACE"); v != "" {
+	if v := envcompat.Getenv("AMUX_SHUTDOWN_GRACE"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d >= 0 {
 			return d
 		}
@@ -853,7 +854,7 @@ func (in *instance) signal(sig syscall.Signal) {
 // the emulator drops — then apply
 // explicit pane preferences and a default TERM if none was set.
 func buildEnv(extra []string, access launchenv.ModelCapability) ([]string, error) {
-	env, err := launchenv.Build(os.Environ(), nil, access)
+	env, err := launchenv.Build(envcompat.Environ(), nil, access)
 	if err != nil {
 		return nil, err
 	}
@@ -877,19 +878,4 @@ func buildEnv(extra []string, access launchenv.ModelCapability) ([]string, error
 	return append(env, "TERM=xterm-256color"), nil
 }
 
-func stripEnv(env []string, keys ...string) []string {
-	out := env[:0:0]
-	for _, e := range env {
-		drop := false
-		for _, k := range keys {
-			if strings.HasPrefix(e, k+"=") {
-				drop = true
-				break
-			}
-		}
-		if !drop {
-			out = append(out, e)
-		}
-	}
-	return out
-}
+func stripEnv(env []string, keys ...string) []string { return envcompat.Remove(env, keys...) }

@@ -36,6 +36,7 @@ import (
 	"amux/internal/engine"
 	"amux/internal/engine/local"
 	"amux/internal/enrich"
+	"amux/internal/envcompat"
 	"amux/internal/itemsvc"
 	"amux/internal/launchenv"
 	"amux/internal/panespec"
@@ -593,9 +594,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.sessionRPC.run(rpcCtx)
 	}()
 	sock := core.SocketPath()
-	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
-		return err
-	}
 	d.status.Phase(daemonstatus.PhaseListening)
 	ln, cleanupSocket, err = d.listen(sock, d.authority.BootID())
 	if err != nil {
@@ -608,7 +606,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	// The structured-control supervisor manager is bound to the daemon's context:
 	// its App Servers live and die with the daemon, not with any pane or client.
 	// It stays inert unless the captured startup selection enables App Server control.
-	d.codex = codexapp.NewManager(ctx, os.Getenv("AMUX_CODEX_BIN"))
+	d.codex = codexapp.NewManager(ctx, envcompat.Getenv("AMUX_CODEX_BIN"))
 	d.codex.SetPreStart(importBeforeLaunch)
 	codexOwned = true
 	d.startCentralCodex(ctx)
@@ -1291,6 +1289,9 @@ func (d *Daemon) authenticateSubject(ctx context.Context, conn net.Conn, kind ac
 // removes only this boot's unique socket and deliberately leaves a dangling
 // managed symlink for the next lock owner to replace.
 func listenOwnedUnix(stable, bootID string) (net.Listener, func(), error) {
+	if err := os.MkdirAll(filepath.Dir(stable), 0755); err != nil {
+		return nil, nil, err
+	}
 	if len(bootID) < 16 {
 		return nil, nil, fmt.Errorf("invalid daemon boot identity")
 	}
@@ -1718,7 +1719,7 @@ func (d *Daemon) restoreLiveAgents(ctx context.Context) {
 	// Persisting resumes once every pending record was attempted; the next poll
 	// then records exactly what came back.
 	defer d.restorePending.Store(false)
-	if v := os.Getenv("AMUX_RESTORE"); v == "0" || v == "false" {
+	if v := envcompat.Getenv("AMUX_RESTORE"); v == "0" || v == "false" {
 		return
 	}
 	restored := 0

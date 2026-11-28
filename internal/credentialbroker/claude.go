@@ -3,11 +3,12 @@ package credentialbroker
 import (
 	"crypto/sha256"
 	"fmt"
-	"os"
 	"os/user"
 	"regexp"
 
 	"golang.org/x/text/unicode/norm"
+
+	"amux/internal/envcompat"
 )
 
 // ClaudeServices matches Claude's native secure-storage namespace, including
@@ -24,7 +25,7 @@ func ClaudeServices(selector string) []string {
 var accountPattern = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 
 func HostAccount() string {
-	account := os.Getenv("USER")
+	account := envcompat.Getenv("USER")
 	if account == "" {
 		if current, err := user.Current(); err == nil {
 			account = current.Username

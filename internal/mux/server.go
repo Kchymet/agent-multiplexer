@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/muxproto"
 	"amux/internal/panespec"
 	"amux/internal/termmodes"
@@ -164,7 +165,7 @@ func New(primaries ...Primary) *Server {
 	}
 	return &Server{
 		primary:  primary,
-		token:    os.Getenv("AMUX_MUX_TOKEN"),
+		token:    envcompat.Getenv("AMUX_MUX_TOKEN"),
 		clients:  map[*client]bool{},
 		accepted: map[*client]bool{},
 		routes:   map[*route]bool{},

@@ -9,12 +9,65 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+
+	"amux/internal/envcompat"
 )
 
 // StateDir is where amux keeps runtime state (pidfile, logs, fallback socket).
 func StateDir() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "state", "amux")
+	root := envcompat.Getenv("XDG_STATE_HOME")
+	if root == "" {
+		root = filepath.Join(home, ".local", "state")
+	}
+	legacyRoot := filepath.Join(home, ".local", "state")
+	if root == legacyRoot {
+		return preferredDir(root)
+	}
+	return chosenDir("state:"+root+":"+legacyRoot, func() string {
+		selected := selectDir(root)
+		if _, err := os.Stat(selected); !os.IsNotExist(err) {
+			return selected
+		}
+		// Before Gwyn, StateDir ignored XDG_STATE_HOME. Preserve that actual store
+		// too, rather than stranding an existing daemon when honoring XDG now.
+		old := filepath.Join(legacyRoot, "amux")
+		if info, err := os.Stat(old); err == nil && info.IsDir() {
+			return old
+		}
+		return selected
+	})
+}
+
+// preferredDir never creates or moves a directory. Existing installations keep
+// their worktrees and state in place until an operator migrates them offline.
+var directoryChoices sync.Map
+
+// Cache each root for the process lifetime: daemon hot paths do not stat disk,
+// and creating a new directory during a session cannot switch its live store.
+// Each root has its own once; no global mutex is held across filesystem I/O.
+func chosenDir(key string, choose func() string) string {
+	if value, ok := directoryChoices.Load(key); ok {
+		return value.(func() string)()
+	}
+	candidate := sync.OnceValue(choose)
+	value, _ := directoryChoices.LoadOrStore(key, candidate)
+	return value.(func() string)()
+}
+func preferredDir(root string) string {
+	return chosenDir("dir:"+root, func() string { return selectDir(root) })
+}
+func selectDir(root string) string {
+	next := filepath.Join(root, "gwyn")
+	if _, err := os.Stat(next); !os.IsNotExist(err) {
+		return next
+	}
+	old := filepath.Join(root, "amux")
+	if info, err := os.Stat(old); err == nil && info.IsDir() {
+		return old
+	}
+	return next
 }
 
 // DirectStateDir holds `amux device`'s identity, grant registry and admin
@@ -42,22 +95,35 @@ func ProtectedStateDir() (string, error) {
 	if !filepath.IsAbs(u.HomeDir) {
 		return "", fmt.Errorf("login home is not absolute")
 	}
-	return filepath.Join(u.HomeDir, ".local", "state", "amux"), nil
+	return preferredDir(filepath.Join(u.HomeDir, ".local", "state")), nil
 }
 
 // runtimeDir prefers $XDG_RUNTIME_DIR (tmpfs, per-user) for the control socket,
 // falling back to the state dir on systems that don't set it (e.g. macOS).
 func runtimeDir() string {
-	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return d
+	if d := envcompat.Getenv("XDG_RUNTIME_DIR"); d != "" {
+		return chosenDir("runtime:"+d, func() string {
+			// Older versions placed sockets directly in XDG_RUNTIME_DIR.
+			if _, err := os.Stat(filepath.Join(d, "gwyn")); os.IsNotExist(err) {
+				for _, name := range []string{"amux.sock", "amux-mux.sock", "codexapp"} {
+					if _, err := os.Lstat(filepath.Join(d, name)); err == nil {
+						return d
+					}
+				}
+			}
+			return preferredDir(d)
+		})
 	}
 	return StateDir()
 }
 
+// RuntimeDir is the selected directory for daemon and app-server sockets.
+func RuntimeDir() string { return runtimeDir() }
+
 // SocketPath is the unix socket the daemon listens on and clients dial.
 // Override with $AMUX_SOCK (useful for tests / multiple instances).
 func SocketPath() string {
-	if p := os.Getenv("AMUX_SOCK"); p != "" {
+	if p := envcompat.Getenv("AMUX_SOCK"); p != "" {
 		return p
 	}
 	return filepath.Join(runtimeDir(), "amux.sock")
@@ -67,7 +133,7 @@ func SocketPath() string {
 // on locally. Override with $AMUX_MUX_SOCK. Remote servers are reached over TCP
 // via $AMUX_SERVER instead.
 func MuxSocketPath() string {
-	if p := os.Getenv("AMUX_MUX_SOCK"); p != "" {
+	if p := envcompat.Getenv("AMUX_MUX_SOCK"); p != "" {
 		return p
 	}
 	return filepath.Join(runtimeDir(), "amux-mux.sock")
@@ -76,11 +142,11 @@ func MuxSocketPath() string {
 // ConfigDir is amux's user configuration directory (the shell shim and
 // config.json live here). Honors $XDG_CONFIG_HOME.
 func ConfigDir() string {
-	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
-		return filepath.Join(d, "amux")
+	if d := envcompat.Getenv("XDG_CONFIG_HOME"); d != "" {
+		return preferredDir(d)
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "amux")
+	return preferredDir(filepath.Join(home, ".config"))
 }
 
 // ConfigPath is the user-editable settings file for keybindings and daemon
@@ -90,11 +156,11 @@ func ConfigPath() string { return filepath.Join(ConfigDir(), "config.json") }
 // DataDir is where amux keeps durable data: the repo store, workspace
 // worktrees, and the registry. Honors $XDG_DATA_HOME.
 func DataDir() string {
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return filepath.Join(d, "amux")
+	if d := envcompat.Getenv("XDG_DATA_HOME"); d != "" {
+		return preferredDir(d)
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share", "amux")
+	return preferredDir(filepath.Join(home, ".local", "share"))
 }
 
 // ReposDir holds the local bare clones used as worktree sources.
@@ -242,7 +308,7 @@ func SessionAccessDir() string {
 	// This is a locator, not authority: the sandbox permits reading only the
 	// daemon-issued credential directory and denies all host credentials.
 	if runtime.GOOS == "darwin" {
-		if path := os.Getenv(SessionAccessEnv); path != "" {
+		if path := envcompat.Getenv(SessionAccessEnv); path != "" {
 			return path
 		}
 	}

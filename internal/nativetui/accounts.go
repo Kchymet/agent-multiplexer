@@ -388,7 +388,7 @@ func (m *model) handleAccounts(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch k.String() {
 		case "e", "enter", "a":
 			if k.String() == "a" && (p == nil || !p.canAPI) {
-				s.notice = "API login unsupported. Upgrade the amux daemon and reconnect."
+				s.notice = "API login unsupported. Upgrade the Gwyn daemon and reconnect."
 				return m, nil
 			}
 			if p != nil && p.canLogin {

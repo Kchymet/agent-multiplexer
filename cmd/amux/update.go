@@ -12,6 +12,7 @@ import (
 	"amux/internal/amuxcfg"
 	"amux/internal/buildinfo"
 	"amux/internal/daemon"
+	"amux/internal/envcompat"
 	"amux/internal/selfupdate"
 )
 
@@ -89,7 +90,7 @@ func cmdUpdate(args []string) error {
 	if err != nil {
 		return err
 	}
-	if restrictedSessionClient(os.Getenv) {
+	if restrictedSessionClient(envcompat.Getenv) {
 		return fmt.Errorf("refusing to update amux from inside an amux agent; run amux update in a host shell")
 	}
 	return runUpdate(context.Background(), f, defaultUpdateDeps)
@@ -252,7 +253,7 @@ func applyStagedBeforeStart() {
 	}
 	version, err := u.ApplyPendingStaged()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "amux: warning: staged update not installed: %v\n", err)
+		fmt.Fprintf(os.Stderr, "amux: warning: staged update: %v\n", err)
 		return
 	}
 	if version != "" {
@@ -305,7 +306,7 @@ func updateStatusLine(r versionReport) (line string, pending bool) {
 	auto := "automatic updates on"
 	if on, err := amuxcfg.ResolveAutoUpdate(); err != nil || !on {
 		auto = "automatic updates off (update.auto)"
-	} else if selfupdate.EnvDisabled(os.Getenv) {
+	} else if selfupdate.EnvDisabled(envcompat.Getenv) {
 		auto = "automatic updates off (" + selfupdate.DisableEnv + ")"
 	} else if !buildinfo.IsRelease(r.CLI) {
 		auto = "development build: never auto-updated (amux update --force installs a release)"

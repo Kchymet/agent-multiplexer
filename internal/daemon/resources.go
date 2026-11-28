@@ -3,10 +3,10 @@ package daemon
 import (
 	"context"
 	"log"
-	"os"
 	"runtime"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/procstat"
 )
 
@@ -22,9 +22,9 @@ func (d *Daemon) startResourceSampler(ctx context.Context, start func(func())) {
 		d.setResourcesOff("resource sampling needs Linux procfs")
 		return
 	}
-	interval, err := procstat.ParseInterval(os.Getenv(resourceIntervalEnv))
+	interval, err := procstat.ParseInterval(envcompat.Getenv(resourceIntervalEnv))
 	if err != nil {
-		log.Printf("resources: %s=%q: %v; using %s", resourceIntervalEnv, os.Getenv(resourceIntervalEnv), err, procstat.DefaultInterval)
+		log.Printf("resources: %s=%q: %v; using %s", resourceIntervalEnv, envcompat.Getenv(resourceIntervalEnv), err, procstat.DefaultInterval)
 		interval = procstat.DefaultInterval
 	}
 	if interval == 0 {

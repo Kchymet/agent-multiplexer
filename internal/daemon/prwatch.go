@@ -16,6 +16,7 @@ import (
 	"amux/internal/core"
 	"amux/internal/engine"
 	"amux/internal/enrich"
+	"amux/internal/envcompat"
 	"amux/internal/items"
 	"amux/internal/panespec"
 	"amux/internal/prwatch"
@@ -45,7 +46,7 @@ const prNotifyEnv = "AMUX_PR_NOTIFY"
 // prNotifyKinds parses prNotifyEnv.
 func prNotifyKinds() map[string]bool {
 	out := map[string]bool{}
-	for _, k := range strings.Split(os.Getenv(prNotifyEnv), ",") {
+	for _, k := range strings.Split(envcompat.Getenv(prNotifyEnv), ",") {
 		switch k = strings.TrimSpace(strings.ToLower(k)); k {
 		case "all":
 			out[prwatch.NotifyReadyToMerge], out[prwatch.NotifyNeedsAttention] = true, true
@@ -67,7 +68,7 @@ const prWakeMarker = claudegoal.Marker
 
 // prPollInterval resolves the configured interval; ok=false disables watching.
 func prPollInterval() (time.Duration, bool) {
-	v := strings.TrimSpace(os.Getenv(prPollIntervalEnv))
+	v := strings.TrimSpace(envcompat.Getenv(prPollIntervalEnv))
 	switch strings.ToLower(v) {
 	case "":
 		return prwatch.DefaultInterval, true

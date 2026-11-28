@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/hostprep"
 	"amux/internal/prefixcache"
 )
@@ -51,7 +52,7 @@ type Home struct {
 // from, and the home amux's own process-level lookups (the package-level
 // functions below) read.
 func User() Home {
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+	if d := envcompat.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
 		return Home{Dir: d}
 	}
 	home, _ := os.UserHomeDir()

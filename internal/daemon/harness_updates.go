@@ -3,11 +3,11 @@ package daemon
 import (
 	"context"
 	"log"
-	"os"
 	"strings"
 	"time"
 
 	"amux/internal/agent"
+	"amux/internal/envcompat"
 	"amux/internal/harnessbin"
 )
 
@@ -66,10 +66,10 @@ func runHarnessUpdateCheck(ctx context.Context, m *harnessbin.Manager, now time.
 		log.Printf("harness updates: %v", err)
 		return nil
 	}
-	mode := settings.EffectiveUpdateMode(os.Getenv)
+	mode := settings.EffectiveUpdateMode(envcompat.Getenv)
 	if mode != harnessbin.UpdateAuto {
 		why := "harnesses.update is " + mode
-		if harnessbin.EnvDisabled(os.Getenv) {
+		if harnessbin.EnvDisabled(envcompat.Getenv) {
 			why = harnessbin.DisableEnv + " is set in the daemon's environment"
 		}
 		seen.note("mode", "harness updates: not adopting managed installs: "+why)
@@ -125,7 +125,7 @@ func adoptInputSummary(in harnessbin.AdoptInput) string {
 	}
 	onPath, login := in.OnPath, in.LoggedIn
 	if onPath == "" {
-		onPath = "none (PATH=" + os.Getenv("PATH") + ")"
+		onPath = "none (PATH=" + envcompat.Getenv("PATH") + ")"
 	}
 	if login == "" {
 		login = "none"

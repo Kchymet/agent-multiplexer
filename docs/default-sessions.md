@@ -8,8 +8,8 @@ orchestrator over the provider protocol.
 
 | container | role (`AMUX_ROLE`) | session id | sandbox (cwd) | scope (`AMUX_SCOPE`) |
 |-----------|--------------------|------------|---------------|----------------------|
-| the machine | `console` | `console` | `~/.local/share/amux/console/` | `global` |
-| the machine | `overseer` | `overseer` | `~/.local/share/amux/overseer/` | `global` |
+| the machine | `console` | `console` | `~/.local/share/gwyn/console/` | `global` |
+| the machine | `overseer` | `overseer` | `~/.local/share/gwyn/overseer/` | `global` |
 | a workgroup | `coordinator` | the workgroup id | `sessions/<workgroup>/coordinator/` — a dedicated own directory | `work` |
 | a tracked repo | `repo` | the repo name | `sessions/<repo>/` | `repo` |
 
@@ -293,3 +293,5 @@ condition limit is written to `.amux/task.md` in the member's session directory
 and the goal points at that file (a too-long condition would otherwise be
 refused and leave no goal). Interactive members, resumed conversations and
 every non-Claude harness (Codex included) launch with their prompt unchanged.
+
+Gwyn uses these paths for fresh installations; existing amux directories remain in use when the Gwyn directory is absent. See [rename compatibility](rename-gwyn.md).

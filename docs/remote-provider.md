@@ -311,15 +311,16 @@ agent on macOS — and it starts at login, restarts on exit, and survives a rebo
 
 ```sh
 # 1. Prepare a private file without truncating any existing token.
-mkdir -p ~/.config/amux
-(umask 077; touch ~/.config/amux/provider.token)
-chmod 600 ~/.config/amux/provider.token
+config_dir=$(dirname "$(gwyn config path)")
+mkdir -p "$config_dir"
+(umask 077; touch "$config_dir/provider.token")
+chmod 600 "$config_dir/provider.token"
 # Save the orchestrator-issued token here using a trusted local editor or download.
 # Do not overwrite an existing token or put the token itself in shell history.
 
 # 2. write the config and install the service
 amux cloud connect --orchestrator orch.example.com:7443 \
-                     --token-file ~/.config/amux/provider.token \
+                     --token-file "$config_dir/provider.token" \
                      --name laptop --label zone=home \
                      --allow-compute=false --publish-sessions=false \
                      --runtime-events=false --read-only-sessions=false
@@ -337,7 +338,7 @@ Pass the certificate with `--ca /path/to/ca.pem`; never copy its private key or
 disable TLS verification. Use `--server-name` only for the identity the server's
 certificate actually covers.
 
-`amux cloud connect` writes `~/.config/amux/provider.toml` and the service
+For fresh installations (existing amux paths fall back as described in [rename compatibility](rename-gwyn.md)), `amux cloud connect` writes `~/.config/gwyn/provider.toml` and the service
 unit; `amux cloud disconnect` stops and removes the service (the config file and
 token are kept, so reinstalling is one command). `amux cloud run` with no arguments
 reads the config file — that is exactly what the service runs.
@@ -350,10 +351,10 @@ checking it.
 
 | | |
 |---|---|
-| Config file | `~/.config/amux/provider.toml` (honors `$XDG_CONFIG_HOME`) |
-| Linux/WSL2 service | `~/.config/systemd/user/amux-provide.service` |
-| macOS service | `~/Library/LaunchAgents/com.kchymet.amux.provide.plist` |
-| Status file | `~/.local/state/amux/provider-status.json` |
+| Config file | `~/.config/gwyn/provider.toml` (honors `$XDG_CONFIG_HOME`) |
+| Linux/WSL2 service | `~/.config/systemd/user/gwyn-provide.service` |
+| macOS service | `~/Library/LaunchAgents/com.gwynlith.gwyn.provide.plist` |
+| Status file | `~/.local/state/gwyn/provider-status.json` |
 
 `install` takes the address positionally too, with flags on either side of it,
 exactly as running the provider does.
@@ -385,9 +386,9 @@ the user bus is not reachable.
 ### The config file
 
 ```toml
-# ~/.config/amux/provider.toml — written by `amux cloud connect`
+# ~/.config/gwyn/provider.toml — written by `amux cloud connect`
 orchestrator = "orch.example.com:7443"
-token-file = "/home/you/.config/amux/provider.token"
+token-file = "/home/you/.config/gwyn/provider.token"
 name = "laptop"
 max-panes = 8
 allow-compute = false
@@ -408,7 +409,7 @@ not recognize is an error you see, never a setting silently dropped.
 
 ```
 amux cloud run orch.example.com:7443 \
-             --token-file ~/.config/amux/provider.token \
+             --token-file ~/.config/gwyn/provider.token \
              --label zone=home --label gpu=none \
              --feature cuda --feature bigdisk \
              [--allow-compute] \
@@ -456,7 +457,7 @@ address. To restart the user service after a binary or token change, re-run
 `amux cloud connect` with its existing configuration. Token contents are read
 when the provider starts; replacing the file does not update a running process.
 
-The provider loop writes `~/.local/state/amux/provider-status.json` on every
+The provider loop writes `~/.local/state/gwyn/provider-status.json` on every
 state change. It is single-writer: `amux cloud` holds an exclusive lock on
 `provider-status.json.lock` while it runs, and a second provider on the host
 exits with `another amux cloud run (provider) is already running on this host (pid N)`.
@@ -469,11 +470,11 @@ this file is the difference, and `amux doctor`'s **Provider** section reads it:
 
 ```
 Provider
-  ✓ config    /home/you/.config/amux/provider.toml
+  ✓ config    /home/you/.config/gwyn/provider.toml
               orchestrator orch.example.com:7443 · name laptop · sessions
-  ✓ token     /home/you/.config/amux/provider.token (mode 0600)
+  ✓ token     /home/you/.config/gwyn/provider.token (mode 0600)
   ✓ service   systemd (user) · active
-              /home/you/.config/systemd/user/amux-provide.service · enabled at login
+              /home/you/.config/systemd/user/gwyn-provide.service · enabled at login
   ✓ status    registered (3s ago)
               providerId prov-42 · registered 2m14s ago · heartbeat 3s ago · 2 panes
               owner usr_01HZXK5Q8M (you@example.com)
@@ -518,7 +519,7 @@ Restrict discovery when a provider should accept only selected runtimes:
 
 ```
 amux cloud connect --orchestrator orch.example.com:7443 \
-                     --token-file ~/.config/amux/provider.token \
+                     --token-file ~/.config/gwyn/provider.token \
                      --harness claude --harness codex
 ```
 
@@ -563,3 +564,5 @@ safe mixed-version recovery.
 | Malformed frame | close connection (line-JSON has no resync); reconnect recovers |
 | Provider process crashes | the user service restarts it after `RestartSec` (5s) |
 | Repeated terminal rejection | systemd's start limit gives up after 10 tries in 5 min; the service shows as failed and doctor reports it |
+
+Gwyn uses these paths for fresh installations; existing amux directories remain in use when the Gwyn directory is absent. See [rename compatibility](rename-gwyn.md).

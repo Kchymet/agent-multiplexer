@@ -12,6 +12,7 @@ import (
 
 	"amux/internal/agent"
 	"amux/internal/core"
+	"amux/internal/envcompat"
 	"amux/internal/harnessbin"
 )
 
@@ -123,10 +124,10 @@ func harnessList(args []string) error {
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		return enc.Encode(map[string]any{"update": settings.EffectiveUpdateMode(os.Getenv), "restart_sessions": settings.RestartSessionsEnabled(), "check_interval": settings.Interval().String(), "harnesses": entries})
+		return enc.Encode(map[string]any{"update": settings.EffectiveUpdateMode(envcompat.Getenv), "restart_sessions": settings.RestartSessionsEnabled(), "check_interval": settings.Interval().String(), "harnesses": entries})
 	}
-	mode := settings.EffectiveUpdateMode(os.Getenv)
-	if harnessbin.EnvDisabled(os.Getenv) {
+	mode := settings.EffectiveUpdateMode(envcompat.Getenv)
+	if harnessbin.EnvDisabled(envcompat.Getenv) {
 		mode += " (" + harnessbin.DisableEnv + ")"
 	}
 	restart := "running sessions restart onto a new version when idle"
@@ -348,9 +349,9 @@ func harnessAdopt(args []string) error {
 	if err != nil {
 		return err
 	}
-	if mode := settings.EffectiveUpdateMode(os.Getenv); mode != harnessbin.UpdateAuto {
+	if mode := settings.EffectiveUpdateMode(envcompat.Getenv); mode != harnessbin.UpdateAuto {
 		why := "harnesses.update is " + mode
-		if harnessbin.EnvDisabled(os.Getenv) {
+		if harnessbin.EnvDisabled(envcompat.Getenv) {
 			why = harnessbin.DisableEnv + " is set"
 		}
 		fmt.Printf("not adopting: %s (amux harness install <kind> installs one explicitly)\n", why)

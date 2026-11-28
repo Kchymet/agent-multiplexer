@@ -61,7 +61,7 @@ func TestSocketPathShapeAndSanitize(t *testing.T) {
 	if !strings.HasSuffix(p, ".sock") {
 		t.Fatalf("socket path missing .sock suffix: %q", p)
 	}
-	if filepath.Dir(p) != "/run/user/1000/codexapp" {
+	if filepath.Dir(p) != "/run/user/1000/gwyn/codexapp" {
 		t.Fatalf("socket dir = %q", filepath.Dir(p))
 	}
 }
@@ -74,14 +74,14 @@ func TestSanitizeEmptyFallsBack(t *testing.T) {
 
 func TestEndpointForShape(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
-	if got := EndpointFor("sess-1"); got != "unix:///run/user/1000/codexapp/sess-1.sock" {
+	if got := EndpointFor("sess-1"); got != "unix:///run/user/1000/gwyn/codexapp/sess-1.sock" {
 		t.Fatalf("endpoint = %q", got)
 	}
 }
 
 func TestAttachArgvShape(t *testing.T) {
-	argv := AttachArgv("codex", "unix:///run/user/1000/codexapp/s.sock", "thr-1")
-	want := []string{"codex", "-c", `tui.alternate_screen="always"`, "--remote", "unix:///run/user/1000/codexapp/s.sock", "resume", "thr-1"}
+	argv := AttachArgv("codex", "unix:///run/user/1000/gwyn/codexapp/s.sock", "thr-1")
+	want := []string{"codex", "-c", `tui.alternate_screen="always"`, "--remote", "unix:///run/user/1000/gwyn/codexapp/s.sock", "resume", "thr-1"}
 	if strings.Join(argv, " ") != strings.Join(want, " ") {
 		t.Fatalf("attach argv = %v, want %v", argv, want)
 	}

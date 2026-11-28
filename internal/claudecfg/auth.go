@@ -11,6 +11,7 @@ import (
 	"amux/internal/accounts"
 	"amux/internal/amuxcfg"
 	"amux/internal/core"
+	"amux/internal/envcompat"
 )
 
 // SecureStorageEnv separates Claude's credential store (including refresh and
@@ -40,10 +41,10 @@ func CredentialSelector() string {
 	return hostCredentialSelector()
 }
 func hostCredentialSelector() string {
-	if value, ok := os.LookupEnv(SecureStorageEnv); ok {
+	if value, ok := envcompat.LookupEnv(SecureStorageEnv); ok {
 		return value
 	}
-	return os.Getenv(Env)
+	return envcompat.Getenv(Env)
 }
 
 func CredentialDirectory() string {

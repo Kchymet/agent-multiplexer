@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"amux/internal/envcompat"
 	"amux/internal/sessionrpc"
 )
 
@@ -67,7 +68,7 @@ func LaunchCredential(argv []string, stderr io.Writer, fetch func() (Credential,
 		}
 		time.Sleep(LaunchRetry)
 	}
-	if err := syscall.Exec(bin, argv, LaunchCredentialEnv(os.Environ(), token)); err != nil {
+	if err := syscall.Exec(bin, argv, LaunchCredentialEnv(envcompat.Environ(), token)); err != nil {
 		fmt.Fprintf(stderr, "amux: exec Claude: %v\n", err)
 	}
 	return 126

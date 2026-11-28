@@ -1,7 +1,9 @@
-# amux
+# Gwyn by Gwynlith
+
+Gwyn is the product; `gwyn` is its executable. `amux` remains a fully supported compatibility alias. Both run the same commands and show the same help, which retains `amux` command spellings. Environment settings prefer `GWYN_X` over `AMUX_X`, even when the Gwyn value is empty.
 
 An experimental terminal app for coordinating coding agents across repositories
-on **macOS and Linux/WSL2**. `amux` opens into a native full-screen UI: a switcher rail on
+on **macOS and Linux/WSL2**. `gwyn` opens into a native full-screen UI: a switcher rail on
 the left, the selected agent embedded on the right. Agents are grouped into
 **workgroups**, each agent gets its own git **worktree** and a row of **tabs**
 (the agent, an editor, a scoped shell). A local daemon owns the sessions so they
@@ -17,8 +19,8 @@ The sandbox deliberately grants network and selected account access. Read
 orchestrator; this is not a hostile multi-tenant boundary.
 
 ```
-┌ amux ──────────────── ⌥ l ▸┬ 1 agent  2 editor  3 term ──────────────────────┐
-│ ⚙ amux console            │ ✻ Working… (payments-fix)                          │
+┌ Gwyn ──────────────── ⌥ l ▸┬ 1 agent  2 editor  3 term ──────────────────────┐
+│ ⚙ Gwyn console            │ ✻ Working… (payments-fix)                          │
 │                           │ > implement the idempotency key on POST /charges   │
 │ WORKGROUPS                │                                                    │
 │ ▸ payments-fix            │   (worktrees: api/  web/)                          │
@@ -37,7 +39,7 @@ orchestrator; this is not a hostile multi-tenant boundary.
 ## Why
 
 You run many agents across many repos with no single place to see, switch, and
-control them. amux is that place: a switcher rail plus an embedded view of the
+control them. Gwyn is that place: a switcher rail plus an embedded view of the
 focused agent, with first-class worktrees, per-agent editor/terminal tabs, and a
 backend you can run locally or on a remote box.
 
@@ -85,7 +87,7 @@ direct HTTPS access for Harness web and Android clients.
 | **Provider protocol** | `harnessproto` (published module) | Remote provider registration, inventory/runtime events, optional compute, and control messages. It is not the local legacy mux authority. |
 | **Wire transport** | `internal/wire` | Shared line-framed JSON codec used by both protocols over any stream (unix/TCP/stdio/pipe). |
 | **UI client lib** | `internal/muxclient` | Dials a local/remote server and exposes its state stream + per-pane I/O to a UI. |
-| **Session model / store** | `internal/store` | SQLite store (`~/.local/share/amux/amux.db`): repos, sessions (a one-level `root_id` tree), `scope` (work/repo) and `archived` flags, idempotent migrations. |
+| **Session model / store** | `internal/store` | SQLite store (`~/.local/share/gwyn/amux.db`): repos, sessions (a one-level `root_id` tree), `scope` (work/repo) and `archived` flags, idempotent migrations. |
 | **Rail state** | `internal/source` | Derives the rail snapshot (`[]core.Session`) from the store: console, workgroups + nested agents, repos + their agents, archived, detached. |
 | **Lifecycle ops** | `internal/wsops` | Create/add/move/archive/delete workgroups & agents, worktree setup, and the shared action dispatch (`Apply`). Used by the server, daemon, and CLI. |
 | **Pane spec** | `internal/panespec` | Resolves what to run for a tab (agent / editor / shell) and scopes every pane to the agent's worktree (Seatbelt on macOS, bubblewrap on Linux/WSL2), shared by the TUI and the server. |
@@ -231,7 +233,7 @@ interchangeable, and the names are older than the vocabulary above — so:
 - **The conversation id** is a uuid and belongs to the harness, not to amux. It
   never appears as a CLI `<id>`; it appears in transcript paths.
 - **The broker id** names the amux host itself (persisted in
-  `~/.local/share/amux/broker-id`, derived from the short hostname on first use,
+  `~/.local/share/gwyn/broker-id`, derived from the short hostname on first use,
   overridable with `AMUX_BROKER_ID`). It is the middle segment of every agent
   branch, `amux/<broker>/<workgroup>-<agent>`, so machines sharing a GitHub repo
   never collide and each one's PR watcher claims only its own PRs. See
@@ -417,7 +419,7 @@ fire. Fix: iTerm2 → Settings → Profiles → Keys → General → set "Left O
 "Use Option as Meta key". `amux doctor` flags this when it can detect it.
 
 The global chords (the Alt ones — they work even while the agent is focused) are
-rebindable via `amux config`; the defaults live in `~/.config/amux/config.json`
+rebindable via `amux config`; the defaults live in `~/.config/gwyn/config.json`
 under `"keys"`:
 
 ```sh
@@ -542,18 +544,18 @@ For registration without publishing sessions or enabling compute:
 
 ```sh
 mkdir -p ~/.config/amux
-(umask 077; touch ~/.config/amux/provider.token)  # preserves existing contents
-chmod 600 ~/.config/amux/provider.token
+(umask 077; touch ~/.config/gwyn/provider.token)  # preserves existing contents
+chmod 600 ~/.config/gwyn/provider.token
 # Save the orchestrator-issued token in this file; do not overwrite an existing token.
 # Keep the token itself out of shell history.
 amux cloud connect --orchestrator orch.example.com:7443 \
-                     --token-file ~/.config/amux/provider.token --name laptop \
+                     --token-file ~/.config/gwyn/provider.token --name laptop \
                      --allow-compute=false --publish-sessions=false \
                      --runtime-events=false --read-only-sessions=false
 amux doctor   # Provider: config, token mode, service state, last heartbeat
 ```
 
-`amux cloud connect` writes `~/.config/amux/provider.toml` and a user service — a systemd
+`amux cloud connect` writes `~/.config/gwyn/provider.toml` and a user service — a systemd
 user unit on Linux/WSL2, a launchd agent on macOS — that runs a bare
 `amux cloud run` from that config. The bearer token never enters the config file or
 the command line: it stays in the 0600 file the config points at, so rotating it
@@ -565,9 +567,9 @@ To run it in the foreground instead, hand `amux cloud run` the address itself.
 Flags read the same before or after it:
 
 ```sh
-amux cloud run orch.example.com:7443 --token-file ~/.config/amux/provider.token \
+amux cloud run orch.example.com:7443 --token-file ~/.config/gwyn/provider.token \
              --ca private-ca.pem --label zone=home --publish-sessions
-amux cloud run --token-file ~/.config/amux/provider.token --ca private-ca.pem \
+amux cloud run --token-file ~/.config/gwyn/provider.token --ca private-ca.pem \
              --label zone=home --publish-sessions orch.example.com:7443
 ```
 
@@ -777,3 +779,5 @@ See [PR watch](docs/pr-watch.md).
   can be discovered/launched but has no managed config, activity hooks or resume
   integration; it does not have feature parity.
 - Upstream pulls into the bare-clone store; per-repo branch selection.
+
+See [Gwyn rename compatibility](docs/rename-gwyn.md) for existing installation paths and aliases.

@@ -16,6 +16,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"amux/internal/envcompat"
 )
 
 // PR is one open pull request whose head branch matched.
@@ -66,7 +68,7 @@ func (g GH) OpenPRs(ctx context.Context, repo, branch string) ([]PR, error) {
 		"--limit", fmt.Sprint(limit), "--json", "number,url,headRefName,isDraft")
 	// Run outside any checkout: -R names the repo, so no Git config is consulted.
 	cmd.Dir = os.TempDir()
-	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
+	cmd.Env = append(envcompat.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
