@@ -33,10 +33,29 @@ func probeFake(_ context.Context, path string) (string, error) {
 
 func newSelfUpdateFixture(t *testing.T, running string) *selfUpdateFixture {
 	t.Helper()
+	return newSelfUpdateFixtureWithConfig(t, running, nil)
+}
+
+func newSelfUpdateFixtureWithConfig(t *testing.T, running string, configs map[string]bool) *selfUpdateFixture {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv(selfupdate.DisableEnv, "")
+	// Populate existing installations before New first resolves the config root.
+	for name, auto := range configs {
+		dir := filepath.Join(home, ".config", name)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		value := `{"update":{"auto":false}}`
+		if auto {
+			value = `{"update":{"auto":true}}`
+		}
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(value), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f := &selfUpdateFixture{repo: releasetest.New(t)}
 	f.target = filepath.Join(home, "bin", "amux")
 	if err := os.MkdirAll(filepath.Dir(f.target), 0o755); err != nil {
@@ -188,7 +207,7 @@ func TestSelfUpdateNeverTouchesDevBuildsOrOptOuts(t *testing.T) {
 	})
 	t.Run("config opt-out", func(t *testing.T) {
 		f := newSelfUpdateFixture(t, "0.1.300")
-		cfg := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "amux")
+		cfg := core.ConfigDir()
 		if err := os.MkdirAll(cfg, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -201,6 +220,37 @@ func TestSelfUpdateNeverTouchesDevBuildsOrOptOuts(t *testing.T) {
 			t.Fatalf("checked despite update.auto off: %v", f.repo.Requests)
 		}
 	})
+}
+
+func TestSelfUpdateExistingConfigCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		configs  map[string]bool
+		selected string
+		auto     bool
+	}{
+		{"legacy opt-out", map[string]bool{"amux": false}, "amux", false},
+		{"Gwyn opt-out", map[string]bool{"gwyn": false}, "gwyn", false},
+		{"both Gwyn disables", map[string]bool{"amux": true, "gwyn": false}, "gwyn", false},
+		{"both Gwyn enables", map[string]bool{"amux": false, "gwyn": true}, "gwyn", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSelfUpdateFixtureWithConfig(t, "0.1.300", tc.configs)
+			wantDir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), tc.selected)
+			if got := core.ConfigDir(); got != wantDir {
+				t.Fatalf("config directory = %s, want %s", got, wantDir)
+			}
+			f.publish("0.1.400", 2)
+			f.d.selfUpdateTick(t.Context(), time.Now())
+			wantVersion := "0.1.300"
+			if tc.auto {
+				wantVersion = "0.1.400"
+			}
+			if checked := len(f.repo.Requests) != 0; checked != tc.auto || f.onDisk(t) != wantVersion {
+				t.Fatalf("auto=%v: requests=%v, installed=%s", tc.auto, f.repo.Requests, f.onDisk(t))
+			}
+		})
+	}
 }
 
 func TestSelfUpdateStaleInstallRecordDoesNotRestartLoop(t *testing.T) {
