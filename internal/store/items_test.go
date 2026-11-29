@@ -138,6 +138,79 @@ func TestArchiveCarriesActiveItemsToGlobalInbox(t *testing.T) {
 	}
 }
 
+func TestWorkgroupArchiveClosesActiveFYIs(t *testing.T) {
+	db := openTemp(t)
+	for _, s := range []Session{{ID: "wg", Agent: "claude"}, {ID: "m1", RootID: "wg", Agent: "claude"}, {ID: "other", Agent: "claude"}} {
+		if err := db.PutSession(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A member's fyi still with its coordinator, a member's fyi already
+	// escalated to the global inbox, and the coordinator's own fyi (raised to
+	// the global inbox with workgroup = itself) all close.
+	inWG, _ := raiseOK(t, db, "m1", "wg", "wg", items.Raise{Kind: items.KindFYI, Title: "in wg"}, 1)
+	escalated, _ := raiseOK(t, db, "m1", "wg", "wg", items.Raise{Kind: items.KindFYI, Title: "escalated"}, 2)
+	if _, err := db.UpdateItem(escalated.ID, func(it *items.Item) error { it.Recipient = items.GlobalInbox(); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	own, _ := raiseOK(t, db, "wg", "wg", items.GlobalInbox(), items.Raise{Kind: items.KindFYI, Title: "coordinator note"}, 3)
+	// An acknowledged fyi closes too (not reopened by the carry-over).
+	acked, _ := raiseOK(t, db, "m1", "wg", "wg", items.Raise{Kind: items.KindFYI, Title: "acked"}, 4)
+	if _, err := db.UpdateItem(acked.ID, func(it *items.Item) error { it.State = items.StateAcknowledged; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// Kept: every other kind and another workgroup's fyi.
+	var kept []items.Item
+	for _, k := range []string{items.KindFollowUp, items.KindRisk, items.KindOutstanding, items.KindDecisionNeeded} {
+		it, _ := raiseOK(t, db, "wg", "wg", items.GlobalInbox(), items.Raise{Kind: k, Title: "kind " + k}, 5)
+		kept = append(kept, it)
+	}
+	foreign, _ := raiseOK(t, db, "other", "other", items.GlobalInbox(), items.Raise{Kind: items.KindFYI, Title: "foreign"}, 6)
+
+	if err := db.SetArchivedFlag("wg", true, 99); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{inWG.ID, escalated.ID, own.ID, acked.ID} {
+		it, found, _ := db.Item(id)
+		last := it.History[len(it.History)-1]
+		if !found || it.State != items.StateDone || it.Closed == 0 || it.Unnotified ||
+			last.Action != items.EventDone || last.Note != FYIClosedOnArchive || it.History[0].Action != items.EventRaised {
+			t.Fatalf("fyi %s after workgroup archive = %+v", id, it)
+		}
+	}
+	for _, k := range kept {
+		if it, _, _ := db.Item(k.ID); !it.Active() {
+			t.Fatalf("%s closed by the archive: %+v", it.Kind, it)
+		}
+	}
+	if it, _, _ := db.Item(foreign.ID); it.State != items.StateOpen {
+		t.Fatalf("another workgroup's fyi = %+v", it)
+	}
+
+	// Restoring the workgroup reopens nothing.
+	if err := db.SetArchivedFlag("wg", false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if it, _, _ := db.Item(inWG.ID); it.State != items.StateDone {
+		t.Fatalf("restore reopened %+v", it)
+	}
+
+	// Archiving a member (not the workgroup) closes nothing.
+	db2 := openTemp(t)
+	for _, s := range []Session{{ID: "wg", Agent: "claude"}, {ID: "m1", RootID: "wg", Agent: "claude"}} {
+		if err := db2.PutSession(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	memberFYI, _ := raiseOK(t, db2, "m1", "wg", "wg", items.Raise{Kind: items.KindFYI, Title: "member note"}, 1)
+	if err := db2.SetArchivedFlag("m1", true, 99); err != nil {
+		t.Fatal(err)
+	}
+	if it, _, _ := db2.Item(memberFYI.ID); it.State != items.StateOpen {
+		t.Fatalf("member archive closed its fyi: %+v", it)
+	}
+}
+
 func TestDeleteCarriesActiveItemsToGlobalInbox(t *testing.T) {
 	db := openTemp(t)
 	if err := db.PutSession(Session{ID: "wg", Agent: "claude"}); err != nil {

@@ -33,6 +33,35 @@ coordinator archived/deleted ──carry-over──▶ global inbox
   **host** acknowledgment lets the overseer create a workgroup from the item
   (`history[].host`).
 
+## Global inbox for the user
+
+Every item the global inbox counts is listed to the user, with or without an
+overseer session: the counts (`queue.Overview.Inbox`, per kind in `byKind`)
+are counted from the list itself (`Overview.Items`, `queue.InboxItem`), so a
+count never stands without its items. Each item carries its source, its
+source workgroup's name, an **archived** (or **gone**) marker when that
+workgroup — or, outside one, the source — is archived or deleted, and its age.
+
+- `amux inbox` (`ls`) lists the questions, then every other counted item,
+  grouped by kind (decisions are already questions and are listed once).
+  `amux inbox items [--all] [--json]` lists every kind, decisions included;
+  `--all` adds the most recently closed items (history, not counted).
+- `amux inbox ack|resolve|dismiss <item>...` move items as the user (`resolve`,
+  alias `close`, marks an item done). Acknowledged items stay listed and
+  counted until resolved or dismissed.
+- `amux inbox close-archived [--kind k]... [--yes] [--dry-run]` closes, after
+  listing them and asking, every active item from an archived or deleted
+  workgroup — the backlog nobody upstream can act on any more.
+- In the TUI queue panel (`i`) the items follow the questions, grouped by
+  kind: `Enter`/`v` full detail, `a` acknowledge, `x` resolve, `d` dismiss, and
+  `X` closes the archived workgroups' items after a `y` confirmation.
+
+Every action is an ordinary host item state change on the global inbox
+(`item-state overseer`), recorded in the item's history and reopenable. A
+bounded (session RPC) read that cannot hold every item drops details first,
+then items, and says so (`itemsTruncated` and an `errors` note); the host
+read is never truncated.
+
 ## Item
 
 | Field | Meaning |
@@ -126,6 +155,17 @@ recording a `carried_over` history entry. In practice that is a coordinator's
 inbox: members never receive items, and a member's raised items stay with its
 live coordinator for triage when the member is archived. When the archived
 coordinator leaves the rail, the daemon offers the global inbox owner the carried items.
+
+Archiving a **workgroup** (its coordinator) also marks done, in the same
+transaction and before the carry-over, every active (open or acknowledged)
+`fyi` item raised in it — by the coordinator or a member, wherever the item
+now sits, escalated or not. The row and its history stay (`done`, note
+`auto-closed: workgroup archived`, not unnotified); restoring the workgroup
+reopens nothing. Follow-ups, outstanding work, risks and decisions stay
+active, listed with an **archived** marker for the user to triage or close in
+bulk (`amux inbox close-archived`). Archiving a member alone closes nothing.
+Items from workgroups archived before this rule are not swept: the confirmed
+bulk close handles that backlog.
 
 A coordinator does not archive itself to hand items off silently: its guide
 has it triage its inbox first, and if items are still open, ask the user

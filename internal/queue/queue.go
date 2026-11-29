@@ -253,10 +253,15 @@ func Sort(entries []Entry) {
 	})
 }
 
-// InboxCounts summarizes the global inbox's active items.
+// InboxCounts summarizes the global inbox's active items (CountInbox over
+// Overview.Items).
 type InboxCounts struct {
 	Open         int `json:"open"`
 	Acknowledged int `json:"acknowledged"`
+	// ByKind counts the active items per kind; ArchivedOrigin those whose
+	// workgroup (or source) is archived or gone.
+	ByKind         map[string]int `json:"byKind,omitempty"`
+	ArchivedOrigin int            `json:"archivedOrigin,omitempty"`
 }
 
 // Workgroup summary buckets.
@@ -378,6 +383,16 @@ type Overview struct {
 	Counts  Counts      `json:"counts"`
 	Inbox   InboxCounts `json:"inbox"`
 	Summary Summary     `json:"summary"`
+	// Items is every active global inbox item, every kind (InboxItem); Inbox
+	// is counted from it. ItemsTruncated is set, with an Errors note, only
+	// when a bounded (session RPC) read could not hold them all.
+	Items          []InboxItem `json:"items,omitempty"`
+	ItemsTruncated bool        `json:"itemsTruncated,omitempty"`
+	// Closed lists the most recently closed (dismissed or done) global inbox
+	// items, only on an all read (QueueAllField). They are history, not
+	// counted; ClosedTruncated marks that older ones exist.
+	Closed          []InboxItem `json:"closed,omitempty"`
+	ClosedTruncated bool        `json:"closedTruncated,omitempty"`
 	// Errors lists sources the daemon could not read this time (best effort;
 	// the rest of the overview stands).
 	Errors []string `json:"errors,omitempty"`

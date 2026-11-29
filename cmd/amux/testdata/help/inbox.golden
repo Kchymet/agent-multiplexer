@@ -13,10 +13,15 @@ commands:
   show <entry> [--json]       one question in full, option previews included
   answer <entry> [<text>...] [--choice <label>]... [--allow | --deny] | [--q <n>] --select <label|n>... [--other <text>] [--note <text>]
                               answer one entry; amux re-checks it is still open and delivers it
-  dismiss <entry>             hide an entry (a live question is hidden until it changes)
+  items [--all] [--json]      every item counted in the global inbox, grouped by kind
+  resolve <item>... [--note <text>]
+                              mark global-inbox items done (dealt with)
+  close-archived [--kind <kind>]... [--yes] [--dry-run]
+                              close every item whose source workgroup is archived, after confirming
+  dismiss <entry|item>...     hide an entry (a live question is hidden until it changes) or dismiss a global-inbox item
   cancel <entry> [--message <text>]
                               dismiss an agent's question to the agent, optionally with a reply
   release <entry>             hand a held Claude question back to the agent's pane, to answer it there
-  ack <item>                  acknowledge a global-inbox item as the user (lets the overseer act on it)
+  ack <item>...               acknowledge global-inbox items as the user (lets the overseer act on them)
 
 Run 'amux inbox <command> --help' for details.

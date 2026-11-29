@@ -307,6 +307,57 @@ func carryOverItems(q querier, id, reason string, now int64) error {
 	return nil
 }
 
+// FYIClosedOnArchive is the history note of an fyi item closed because its
+// workgroup was archived.
+const FYIClosedOnArchive = "auto-closed: workgroup archived"
+
+// closeWorkgroupFYIs marks done every active (open or acknowledged) fyi item
+// raised in workgroup wg (by its coordinator or a member), wherever it now
+// sits: still with the coordinator, escalated or carried to the global inbox.
+// It runs inside the workgroup's archive: an fyi is information, and once the
+// workgroup is done it needs no one's attention. The rows and their history
+// stay (the close is a recorded transition, reopenable like any other); every
+// other kind is left active.
+func closeWorkgroupFYIs(q querier, wg string, now int64) error {
+	if wg == "" {
+		return nil
+	}
+	rows, err := q.Query(`SELECT doc FROM items WHERE workgroup=? AND kind=? AND state IN `+activeStates, wg, items.KindFYI)
+	if err != nil {
+		if missingTable(err) {
+			return nil
+		}
+		return err
+	}
+	var closing []items.Item
+	for rows.Next() {
+		var doc string
+		if err := rows.Scan(&doc); err != nil {
+			rows.Close()
+			return err
+		}
+		var it items.Item
+		if err := json.Unmarshal([]byte(doc), &it); err != nil {
+			rows.Close()
+			return fmt.Errorf("decode item: %w", err)
+		}
+		closing = append(closing, it)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, it := range closing {
+		it.State = items.StateDone
+		it.Updated, it.Closed = now, now
+		it.Unnotified = false
+		it.AddEvent(items.Event{At: now, Action: items.EventDone, Note: FYIClosedOnArchive})
+		if err := putItem(q, it); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func putItem(q querier, it items.Item) error {
 	doc, err := json.Marshal(it)
 	if err != nil {

@@ -180,10 +180,31 @@ the pane), 6 needs a newer client.`,
 					{Name: "note", Short: "n", Arg: "<text>", Usage: "a note on the current question, where it takes one"},
 				},
 				Examples: []string{"amux inbox answer q-12 --choice Yes", "amux inbox answer q-13 --allow"}},
-			{Name: "dismiss", Args: "<entry>", Summary: "hide an entry (a live question is hidden until it changes)"},
+			{Name: "items", Args: "[--all] [--json]", Summary: "every item counted in the global inbox, grouped by kind",
+				Detail: `Lists every active (open or acknowledged) global-inbox item — follow-ups,
+outstanding work, decisions, risks and fyi — grouped by kind, with its source
+workgroup, an [archived] marker when that workgroup is archived, and its age.
+The counts printed are counted from this list. Works without an overseer.`,
+				Flags: []flagSpec{
+					{Name: "all", Short: "a", Usage: "also list recently closed (dismissed or done) items"},
+					{Name: "json", Short: "j", Usage: "print as JSON"},
+				}},
+			{Name: "resolve", Aliases: []string{"close", "done"}, Args: "<item>... [--note <text>]", Summary: "mark global-inbox items done (dealt with)"},
+			{Name: "close-archived", Args: "[--kind <kind>]... [--yes] [--dry-run]", Summary: "close every item whose source workgroup is archived, after confirming",
+				Detail: `Closes (marks done) the active global-inbox items whose workgroup (or, outside
+a workgroup, whose source) is archived or gone: backlog nobody upstream can
+act on any more. It lists what it will close and asks first; --yes skips the
+question (required when stdin is not a terminal), --dry-run only lists.
+History is kept: each item records the close and can be reopened.`,
+				Flags: []flagSpec{
+					{Name: "kind", Arg: "<kind>", Repeat: true, Usage: "only items of this kind (repeatable)"},
+					{Name: "yes", Short: "y", Usage: "do not ask for confirmation"},
+					{Name: "dry-run", Short: "n", Usage: "list what would be closed, change nothing"},
+				}},
+			{Name: "dismiss", Args: "<entry|item>...", Summary: "hide an entry (a live question is hidden until it changes) or dismiss a global-inbox item"},
 			{Name: "cancel", Args: "<entry> [--message <text>]", Summary: "dismiss an agent's question to the agent, optionally with a reply"},
 			{Name: "release", Args: "<entry>", Summary: "hand a held Claude question back to the agent's pane, to answer it there"},
-			{Name: "ack", Args: "<item>", Summary: "acknowledge a global-inbox item as the user (lets the overseer act on it)"},
+			{Name: "ack", Args: "<item>...", Summary: "acknowledge global-inbox items as the user (lets the overseer act on them)"},
 		},
 	}
 }
