@@ -919,18 +919,20 @@ func boundedOverview(o queue.Overview) queue.Overview {
 	// item's identity stay), then, only if still too large, the least recently
 	// updated items go (the list is newest first), flagged so a reader never
 	// takes the list for the whole inbox.
+	omitted := 0
 	if !fits() && len(o.Items) > 0 {
 		o.Items = append([]queue.InboxItem(nil), o.Items...)
 		for i := range o.Items {
 			it := &o.Items[i]
 			if it.Detail != "" || it.Suggest != "" || len(it.Links) > 0 {
 				it.Detail, it.Suggest, it.Links, it.DetailOmitted = "", "", nil, true
+				omitted++
 			}
 		}
 	}
 	notes := append([]string(nil), o.Errors...)
-	if len(o.Items) > 0 && o.Items[0].DetailOmitted {
-		notes = append(notes, "inbox item details omitted to fit the response bound (the host read carries them)")
+	if omitted > 0 {
+		notes = append(notes, fmt.Sprintf("details of %d inbox item(s) omitted to fit the response bound (the host read carries them)", omitted))
 	}
 	for !fits() && len(o.Items) > 0 {
 		o.Items = o.Items[:len(o.Items)*3/4]

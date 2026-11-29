@@ -129,6 +129,9 @@ func printInboxItem(w io.Writer, it queue.InboxItem, now time.Time) {
 	fmt.Fprintf(w, "      %s\n", oneLine(it.Title, 160))
 	if it.Detail != "" {
 		fmt.Fprintf(w, "      %s\n", oneLine(it.Detail, 200))
+		if len([]rune(strings.TrimSpace(it.Detail))) > 200 || strings.Contains(strings.TrimSpace(it.Detail), "\n") {
+			fmt.Fprintf(w, "      (all of it: amux inbox show %s)\n", it.ID)
+		}
 	}
 	if it.DetailOmitted {
 		fmt.Fprintln(w, "      (detail omitted from this read)")
@@ -139,8 +142,85 @@ func printInboxItem(w io.Writer, it queue.InboxItem, now time.Time) {
 	for _, pr := range it.PRs {
 		fmt.Fprintf(w, "      pr: %s\n", oneLine(pr, 80))
 	}
+	for _, l := range it.Links {
+		fmt.Fprintf(w, "      link: %s\n", oneLine(l, 200))
+	}
 	if it.Entry != "" && items.Active(it.State) {
 		fmt.Fprintf(w, "      answer: amux inbox answer %s <text>\n", it.Entry)
+	}
+}
+
+// inboxItemShow is `amux inbox show <item>`: one global inbox item in full
+// (the whole validated detail and suggestion, every reference), from the
+// same overview the listings use; closed items are found too.
+func inboxItemShow(args []string, w io.Writer) error {
+	asJSON := len(args) > 1 && (args[1] == "--json" || args[1] == "-j")
+	o, err := readQueue(true)
+	if err != nil {
+		return err
+	}
+	it, ok := findInboxItem(o, args[0])
+	if !ok {
+		return fmt.Errorf("no global inbox item %s (amux inbox items --all lists them)", args[0])
+	}
+	if asJSON {
+		b, err := json.MarshalIndent(it, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(w, string(b))
+		return nil
+	}
+	renderInboxItemFull(w, it, time.Now())
+	return nil
+}
+
+func findInboxItem(o queue.Overview, id string) (queue.InboxItem, bool) {
+	for _, list := range [][]queue.InboxItem{o.Items, o.Closed} {
+		for _, it := range list {
+			if it.ID == id {
+				return it, true
+			}
+		}
+	}
+	return queue.InboxItem{}, false
+}
+
+// renderInboxItemFull prints one item without cutting anything. Agent text
+// keeps its line breaks but loses every other control character.
+func renderInboxItemFull(w io.Writer, it queue.InboxItem, now time.Time) {
+	fmt.Fprintf(w, "%s  %s  %s\n", it.ID, it.Kind, it.State)
+	fmt.Fprintf(w, "from: %s · updated %s ago\n", oneLine(it.From(), 120), queue.Age(now, it.Updated))
+	fmt.Fprintf(w, "\n%s\n", oneLine(it.Title, items.MaxTitleRunes))
+	block := func(label, s string) {
+		if s == "" {
+			return
+		}
+		fmt.Fprintf(w, "\n%s\n", label)
+		for _, line := range strings.Split(s, "\n") {
+			fmt.Fprintf(w, "  %s\n", oneLine(line, items.MaxDetailRunes))
+		}
+	}
+	block("detail:", it.Detail)
+	if it.DetailOmitted {
+		fmt.Fprintln(w, "\n(detail omitted from this read)")
+	}
+	block("suggested:", it.Suggest)
+	if len(it.PRs)+len(it.Links) > 0 {
+		fmt.Fprintln(w)
+	}
+	for _, pr := range it.PRs {
+		fmt.Fprintf(w, "pr: %s\n", oneLine(pr, items.MaxRefBytes))
+	}
+	for _, l := range it.Links {
+		fmt.Fprintf(w, "link: %s\n", oneLine(l, items.MaxRefBytes))
+	}
+	if items.Active(it.State) {
+		fmt.Fprintf(w, "\nact: amux inbox ack|resolve|dismiss %s", it.ID)
+		if it.Entry != "" {
+			fmt.Fprintf(w, " · answer: amux inbox answer %s <text>", it.Entry)
+		}
+		fmt.Fprintln(w)
 	}
 }
 

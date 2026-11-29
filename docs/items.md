@@ -46,6 +46,9 @@ workgroup — or, outside one, the source — is archived or deleted, and its ag
   grouped by kind (decisions are already questions and are listed once).
   `amux inbox items [--all] [--json]` lists every kind, decisions included;
   `--all` adds the most recently closed items (history, not counted).
+  `amux inbox show <item> [--json]` prints one item in full: the whole
+  detail and suggestion, every PR and link (`show <entry>` still shows a
+  question).
 - `amux inbox ack|resolve|dismiss <item>...` move items as the user (`resolve`,
   alias `close`, marks an item done). Acknowledged items stay listed and
   counted until resolved or dismissed.

@@ -225,7 +225,7 @@ func TestBoundedOverviewFlagsTruncatedInboxItems(t *testing.T) {
 		t.Fatalf("truncated=%v listed=%d counted=%d", b.ItemsTruncated, len(b.Items), b.Inbox.Total())
 	}
 	notes := strings.Join(b.Errors, "\n")
-	if !strings.Contains(notes, "inbox items truncated") || !strings.Contains(notes, "details omitted") {
+	if !strings.Contains(notes, "inbox items truncated") || !strings.Contains(notes, "omitted to fit") {
 		t.Fatalf("no truncation notes: %v", b.Errors)
 	}
 	for _, it := range b.Items {
@@ -233,6 +233,26 @@ func TestBoundedOverviewFlagsTruncatedInboxItems(t *testing.T) {
 			t.Fatalf("bounded item = %+v, want its detail dropped and marked", it)
 		}
 	}
+	// The first item has no detail to drop; the later ones do: the read still
+	// says details were omitted, and only those items are marked.
+	var mixed queue.Overview
+	mixed.Items = append(mixed.Items, queue.InboxItem{ID: "it-00000000", Kind: items.KindRisk, State: items.StateOpen, Title: "bare"})
+	for i := 1; i < 40; i++ {
+		mixed.Items = append(mixed.Items, queue.InboxItem{ID: fmt.Sprintf("it-%08x", i), Kind: items.KindFYI, State: items.StateOpen,
+			Title: "t", Detail: strings.Repeat("d", 3000)})
+	}
+	mixed.Inbox = queue.CountInbox(mixed.Items)
+	mb := boundedOverview(mixed)
+	if mb.ItemsTruncated || len(mb.Items) != 40 {
+		t.Fatalf("dropping details should have been enough: truncated=%v listed=%d", mb.ItemsTruncated, len(mb.Items))
+	}
+	if !strings.Contains(strings.Join(mb.Errors, "\n"), "details of 39 inbox item(s) omitted") {
+		t.Fatalf("no omission note with a bare first item: %v", mb.Errors)
+	}
+	if mb.Items[0].DetailOmitted || !mb.Items[1].DetailOmitted {
+		t.Fatalf("omission marks: first=%v second=%v", mb.Items[0].DetailOmitted, mb.Items[1].DetailOmitted)
+	}
+
 	small := ov
 	small.Items = ov.Items[:3]
 	small.Inbox = queue.CountInbox(small.Items)

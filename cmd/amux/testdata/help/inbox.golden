@@ -10,7 +10,7 @@ are the user's alone (host terminal).
 commands:
   ls [--all] [--json]         pending questions, global inbox counts and the workgroup summary (the default)
   questions [--all] [--json]  agents' open questions in full: every question, option and what each takes
-  show <entry> [--json]       one question in full, option previews included
+  show <entry|item> [--json]  one question in full, option previews included, or one global-inbox item in full
   answer <entry> [<text>...] [--choice <label>]... [--allow | --deny] | [--q <n>] --select <label|n>... [--other <text>] [--note <text>]
                               answer one entry; amux re-checks it is still open and delivers it
   items [--all] [--json]      every item counted in the global inbox, grouped by kind

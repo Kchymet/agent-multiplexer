@@ -79,6 +79,53 @@ func TestCloseArchivedNeedsConfirmation(t *testing.T) {
 	}
 }
 
+// The listing shows links and points at the full view; inbox show <item>
+// prints the whole detail (past 1000 runes), suggestion and references,
+// active or closed, from the same model.
+func TestInboxItemFullDetailAndLinks(t *testing.T) {
+	long := strings.Repeat("word ", 300) + "\nsecond paragraph\x1b[2J " + strings.Repeat("more ", 150) + "TAILMARK"
+	it := queue.InboxItem{ID: "it-0000000e", Kind: items.KindRisk, State: items.StateOpen, Title: "Long one", Source: "m1", Workgroup: "wgA",
+		OriginArchived: true, Detail: long, Suggest: "do the thing", PRs: []string{"r#9"}, Links: []string{"https://x.test/a", "https://x.test/b"}}
+	if len([]rune(long)) <= 1000 {
+		t.Fatal("fixture too short")
+	}
+	o := queue.Overview{Items: []queue.InboxItem{it}, Inbox: queue.CountInbox([]queue.InboxItem{it}),
+		Closed: []queue.InboxItem{{ID: "it-0000000f", Kind: items.KindFYI, State: items.StateDone, Title: "Old note", Source: "m2"}}}
+
+	var list bytes.Buffer
+	renderInboxItems(&list, o, time.Now())
+	for _, want := range []string{"link: https://x.test/a", "link: https://x.test/b", "pr: r#9", "amux inbox show it-0000000e"} {
+		if !strings.Contains(list.String(), want) {
+			t.Errorf("listing missing %q:\n%s", want, list.String())
+		}
+	}
+	if strings.Contains(list.String(), "TAILMARK") {
+		t.Error("the listing is not a summary")
+	}
+
+	got, ok := findInboxItem(o, "it-0000000e")
+	if !ok {
+		t.Fatal("item not found")
+	}
+	var full bytes.Buffer
+	renderInboxItemFull(&full, got, time.Now())
+	for _, want := range []string{"TAILMARK", "second paragraph", "suggested:", "do the thing", "pr: r#9", "link: https://x.test/b",
+		"wgA/m1 [archived]", "amux inbox ack|resolve|dismiss it-0000000e"} {
+		if !strings.Contains(full.String(), want) {
+			t.Errorf("full view missing %q:\n%s", want, full.String())
+		}
+	}
+	if strings.Contains(full.String(), "\x1b") {
+		t.Error("the full view passed a control sequence through")
+	}
+	if _, ok := findInboxItem(o, "it-0000000f"); !ok {
+		t.Error("a closed item is not found by show")
+	}
+	if !isItemID("it-0000000e") || isItemID("q-abcdefghij") || isItemID("d-abcdefghij") {
+		t.Error("show would route a question entry to the item view (or the reverse)")
+	}
+}
+
 // inbox ls lists every counted item below the questions (decisions once, as
 // questions); inbox items lists every kind with the same counts.
 func TestInboxListingsShowEveryCountedItem(t *testing.T) {

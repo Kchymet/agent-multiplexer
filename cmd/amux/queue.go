@@ -94,6 +94,9 @@ func cmdQueue(args []string) error {
 	case "questions":
 		return questionList(args, os.Stdout)
 	case "show":
+		if len(args) >= 1 && isItemID(args[0]) {
+			return inboxItemShow(args, os.Stdout)
+		}
 		return questionShow(args, os.Stdout)
 	case "cancel":
 		return inboxCancel(args)

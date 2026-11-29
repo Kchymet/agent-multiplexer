@@ -155,7 +155,7 @@ done).`,
 					{Name: "all", Short: "a", Usage: "also list questions you dismissed"},
 					{Name: "json", Short: "j", Usage: "print as JSON (each entry's form included)"},
 				}},
-			{Name: "show", Args: "<entry> [--json]", Summary: "one question in full, option previews included"},
+			{Name: "show", Args: "<entry|item> [--json]", Summary: "one question in full, option previews included, or one global-inbox item in full"},
 			{Name: "answer", Aliases: []string{"reply"}, Args: "<entry> [<text>...] [--choice <label>]... [--allow | --deny] | [--q <n>] --select <label|n>... [--other <text>] [--note <text>]",
 				Summary: "answer one entry; amux re-checks it is still open and delivers it",
 				Detail: `A question takes --choice <label> (repeat per question, "a|b" for a
