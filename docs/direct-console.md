@@ -175,7 +175,10 @@ created_at, state, answer_route}`:
 - **Live questions** are derived by the daemon from runtime state. Nobody
   writes them, and they disappear once answered or stale.
 - **Items** (Part 1) are durable and raised explicitly. `decision_needed`
-  items appear in the queue; the other kinds appear only in the inbox.
+  items appear in the queue; the other kinds appear only in the inbox, which
+  the queue read also carries (`Overview.Items`, every counted item; see
+  [items.md](items.md#global-inbox-for-the-user)) and `amux inbox` and the
+  TUI list below the questions.
 
 The two are kept separate because their lifetimes differ. A live question is
 valid only while its runtime is blocked; an item survives restarts.

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,6 +122,142 @@ func TestQueueDerivation(t *testing.T) {
 		if again.Entries[i].ID != ov.Entries[i].ID {
 			t.Fatalf("entry ids changed between reads: %s vs %s", ov.Entries[i].ID, again.Entries[i].ID)
 		}
+	}
+}
+
+// Every counted global inbox item is listed, per kind and acknowledged ones
+// included; decisions are question entries once, not counted twice; the
+// origin labels come from the rail, then the store, else "gone".
+func TestQueueListsEveryCountedInboxItem(t *testing.T) {
+	rows := []core.Session{
+		{ID: "wg1", Title: "Billing", IsRoot: true, Role: store.RoleCoordinator},
+		{ID: "wgA", Title: "Old", IsRoot: true, Role: store.RoleCoordinator, Archived: true, Section: core.SectionArchived},
+	}
+	var inbox []items.Item
+	n := 0
+	for i, k := range items.Kinds() {
+		for j := 0; j <= i; j++ {
+			n++
+			st := items.StateOpen
+			if j%2 == 1 {
+				st = items.StateAcknowledged
+			}
+			wg := []string{"wg1", "wgA", "wgS", "wgGone"}[n%4]
+			inbox = append(inbox, items.Item{ID: fmt.Sprintf("it-%08x", n), Kind: k, Title: k, Source: wg, Workgroup: wg, State: st, Updated: int64(n)})
+		}
+	}
+	// The host read carries a maximal detail whole.
+	long := strings.Repeat("x", items.MaxDetailRunes-4) + "TAIL"
+	inbox[0].Detail = long
+	// A coordinator-raised item outside the rail, read from the store.
+	d := fakeQueueDaemon(t, rows, nil, nil, nil, inbox)
+	base := d.queueSourcesFn
+	var asked []string
+	d.queueSourcesFn = func() queueSources {
+		s := base()
+		s.origins = func(ids []string) (map[string]store.Session, error) {
+			asked = append(asked, ids...)
+			return map[string]store.Session{"wgS": {ID: "wgS", Name: "Stored", Archived: true}}, nil
+		}
+		return s
+	}
+	ov := d.queueOverview(nil)
+	if ov.Inbox.Total() != len(inbox) || len(ov.Items) != len(inbox) {
+		t.Fatalf("counted %d, listed %d, stored %d", ov.Inbox.Total(), len(ov.Items), len(inbox))
+	}
+	if ov.Inbox.Acknowledged == 0 {
+		t.Fatal("no acknowledged items counted")
+	}
+	if got := queue.ItemByID(ov.Items)[inbox[0].ID]; got.Detail != long || got.DetailOmitted {
+		t.Fatalf("host detail cut to %d runes (omitted=%v)", len([]rune(got.Detail)), got.DetailOmitted)
+	}
+	listed := map[string]int{}
+	for _, it := range ov.Items {
+		listed[it.Kind]++
+		switch it.Workgroup {
+		case "wg1":
+			if it.Archived() || it.WorkgroupTitle != "Billing" {
+				t.Errorf("live origin = %+v", it)
+			}
+		case "wgA":
+			if !it.OriginArchived {
+				t.Errorf("archived rail origin = %+v", it)
+			}
+		case "wgS":
+			if !it.OriginArchived || it.WorkgroupTitle != "Stored" {
+				t.Errorf("store origin = %+v", it)
+			}
+		case "wgGone":
+			if !it.OriginGone {
+				t.Errorf("deleted origin = %+v", it)
+			}
+		}
+	}
+	for _, k := range items.Kinds() {
+		if ov.Inbox.ByKind[k] != listed[k] || listed[k] == 0 {
+			t.Errorf("%s: counted %d, listed %d", k, ov.Inbox.ByKind[k], listed[k])
+		}
+	}
+	if len(asked) != 2 {
+		t.Errorf("origins read for %v, want only the two not on the rail", asked)
+	}
+	decisions := 0
+	for _, e := range ov.Entries {
+		if e.Kind == queue.KindDecision {
+			decisions++
+		}
+	}
+	if decisions != ov.Inbox.ByKind[items.KindDecisionNeeded] || ov.Counts.Total != decisions {
+		t.Errorf("decision entries %d, counted %d, queue total %d", decisions, ov.Inbox.ByKind[items.KindDecisionNeeded], ov.Counts.Total)
+	}
+}
+
+// A bounded (session RPC) read sheds detail, then items, and says so.
+func TestBoundedOverviewFlagsTruncatedInboxItems(t *testing.T) {
+	var ov queue.Overview
+	for i := 0; i < 400; i++ {
+		ov.Items = append(ov.Items, queue.InboxItem{ID: fmt.Sprintf("it-%08x", i), Kind: items.KindFYI, State: items.StateOpen,
+			Title: strings.Repeat("t", 200), Detail: strings.Repeat("d", 1000)})
+	}
+	ov.Inbox = queue.CountInbox(ov.Items)
+	b := boundedOverview(ov)
+	if !b.ItemsTruncated || len(b.Items) == 0 || len(b.Items) >= 400 || b.Inbox.Total() != 400 {
+		t.Fatalf("truncated=%v listed=%d counted=%d", b.ItemsTruncated, len(b.Items), b.Inbox.Total())
+	}
+	notes := strings.Join(b.Errors, "\n")
+	if !strings.Contains(notes, "inbox items truncated") || !strings.Contains(notes, "omitted to fit") {
+		t.Fatalf("no truncation notes: %v", b.Errors)
+	}
+	for _, it := range b.Items {
+		if it.Detail != "" || !it.DetailOmitted {
+			t.Fatalf("bounded item = %+v, want its detail dropped and marked", it)
+		}
+	}
+	// The first item has no detail to drop; the later ones do: the read still
+	// says details were omitted, and only those items are marked.
+	var mixed queue.Overview
+	mixed.Items = append(mixed.Items, queue.InboxItem{ID: "it-00000000", Kind: items.KindRisk, State: items.StateOpen, Title: "bare"})
+	for i := 1; i < 40; i++ {
+		mixed.Items = append(mixed.Items, queue.InboxItem{ID: fmt.Sprintf("it-%08x", i), Kind: items.KindFYI, State: items.StateOpen,
+			Title: "t", Detail: strings.Repeat("d", 3000)})
+	}
+	mixed.Inbox = queue.CountInbox(mixed.Items)
+	mb := boundedOverview(mixed)
+	if mb.ItemsTruncated || len(mb.Items) != 40 {
+		t.Fatalf("dropping details should have been enough: truncated=%v listed=%d", mb.ItemsTruncated, len(mb.Items))
+	}
+	if !strings.Contains(strings.Join(mb.Errors, "\n"), "details of 39 inbox item(s) omitted") {
+		t.Fatalf("no omission note with a bare first item: %v", mb.Errors)
+	}
+	if mb.Items[0].DetailOmitted || !mb.Items[1].DetailOmitted {
+		t.Fatalf("omission marks: first=%v second=%v", mb.Items[0].DetailOmitted, mb.Items[1].DetailOmitted)
+	}
+
+	small := ov
+	small.Items = ov.Items[:3]
+	small.Inbox = queue.CountInbox(small.Items)
+	if s := boundedOverview(small); s.ItemsTruncated || len(s.Items) != 3 || s.Items[0].Detail == "" {
+		t.Fatalf("a small read was changed: %+v", s)
 	}
 }
 

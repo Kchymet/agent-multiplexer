@@ -21,6 +21,7 @@ import (
 	"amux/internal/runtimeevents"
 	"amux/internal/sessionrpc"
 	"amux/internal/store"
+	"amux/internal/wsops"
 	"github.com/kchymet/agent-multiplexer/harnessproto"
 )
 
@@ -164,6 +165,12 @@ type queueSources struct {
 	inputs func(id string) []codexapp.UserInput
 	goal   func(s store.Session) (claudegoal.State, error)
 	inbox  func() ([]items.Item, error)
+	// origins reads the sessions inbox items came from (nil: every origin
+	// not in rows counts as gone).
+	origins func(ids []string) (map[string]store.Session, error)
+	// closed lists recently closed global inbox items (QueueAllField; nil:
+	// none).
+	closed func(limit int) ([]items.Item, bool, error)
 }
 
 // openQuestion is one unanswered AskUserQuestion call: its legacy questions
@@ -204,7 +211,41 @@ func (d *Daemon) queueSources() queueSources {
 		inputs:    d.openUserInputsFor,
 		goal:      readHookGoal,
 		inbox:     readGlobalInbox,
+		origins:   readItemOrigins,
+		closed:    readClosedGlobalInbox,
 	}
+}
+
+// readItemOrigins reads the given sessions on one read-only handle; the
+// console and overseer resolve as their synthetic sessions.
+func readItemOrigins(ids []string) (map[string]store.Session, error) {
+	out := make(map[string]store.Session, len(ids))
+	var rest []string
+	for _, id := range ids {
+		if s, ok := wsops.SyntheticSession(id); ok {
+			out[id] = s
+		} else {
+			rest = append(rest, id)
+		}
+	}
+	if len(rest) == 0 {
+		return out, nil
+	}
+	db, err := store.OpenReadOnly()
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	for _, id := range rest {
+		s, found, err := db.GetSession(id)
+		if err != nil {
+			return out, err
+		}
+		if found {
+			out[id] = s
+		}
+	}
+	return out, nil
 }
 
 // readGlobalInbox lists the global inbox owner's active items.
@@ -216,6 +257,17 @@ func readGlobalInbox() ([]items.Item, error) {
 	defer db.Close()
 	list, _, err := db.Items(store.ItemFilter{Recipient: items.GlobalInbox(), States: []string{items.StateOpen, items.StateAcknowledged}})
 	return list, err
+}
+
+// readClosedGlobalInbox lists the global inbox's most recently closed items
+// (at most limit; truncated when there are more).
+func readClosedGlobalInbox(limit int) ([]items.Item, bool, error) {
+	db, err := store.OpenReadOnly()
+	if err != nil {
+		return nil, false, err
+	}
+	defer db.Close()
+	return db.Items(store.ItemFilter{Recipient: items.GlobalInbox(), States: []string{items.StateDismissed, items.StateDone}, Limit: limit})
 }
 
 // openPermissionsFor lists a session's open permission requests, each bound to
@@ -328,7 +380,7 @@ func claudeOpenQuestionsIn(path string) []openQuestion {
 
 // deriveQueue builds every live entry and every decision_needed entry. A
 // source that fails is reported in errs and the rest of the queue stands.
-func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox queue.InboxCounts, rows []core.Session, errs []string) {
+func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []queue.InboxItem, rows []core.Session, errs []string) {
 	rows = src.rows()
 	for _, row := range rows {
 		if row.Archived || row.Section == core.SectionArchived || row.Kind == "repo" && row.Role == "" {
@@ -434,14 +486,12 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox que
 	if err != nil {
 		errs = append(errs, fmt.Sprintf("global inbox: %v", err))
 	}
+	inbox, oerr := inboxItems(list, rows, src.origins, true)
+	if oerr != nil {
+		errs = append(errs, fmt.Sprintf("global inbox origins: %v", oerr))
+	}
 	for _, it := range list {
-		switch it.State {
-		case items.StateOpen:
-			inbox.Open++
-		case items.StateAcknowledged:
-			inbox.Acknowledged++
-		}
-		if it.Kind != items.KindDecisionNeeded {
+		if it.Kind != items.KindDecisionNeeded || !it.Active() {
 			continue
 		}
 		entries = append(entries, queue.Entry{
@@ -453,6 +503,70 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox que
 	}
 	return entries, inbox, rows, errs
 }
+
+// inboxItems projects the global inbox's active items for the user, each
+// labelled with its source and workgroup names and whether its origin (its
+// workgroup, else its source) is archived or gone. Names and lifecycle come
+// from the rail snapshot, then the store for sessions the rail does not show.
+func inboxItems(list []items.Item, rows []core.Session, origins func([]string) (map[string]store.Session, error), active bool) ([]queue.InboxItem, error) {
+	type info struct {
+		title    string
+		archived bool
+	}
+	known := make(map[string]info, len(rows))
+	for _, r := range rows {
+		known[r.ID] = info{title: r.Title, archived: r.Archived || r.Section == core.SectionArchived}
+	}
+	var missing []string
+	asked := map[string]bool{}
+	need := func(id string) {
+		if _, ok := known[id]; !ok && id != "" && !asked[id] {
+			asked[id] = true
+			missing = append(missing, id)
+		}
+	}
+	for _, it := range list {
+		need(it.Source)
+		need(it.Workgroup)
+	}
+	var err error
+	if len(missing) > 0 && origins != nil {
+		var found map[string]store.Session
+		found, err = origins(missing)
+		for id, s := range found {
+			known[id] = info{title: s.Display(), archived: s.Archived}
+		}
+	}
+	out := make([]queue.InboxItem, 0, len(list))
+	for _, it := range list {
+		if it.Active() != active {
+			continue
+		}
+		v := queue.NewInboxItem(it, maxInboxDetailRunes)
+		v.SourceTitle = known[it.Source].title
+		v.WorkgroupTitle = known[it.Workgroup].title
+		origin, seen := known[v.Origin()]
+		switch {
+		case seen:
+			v.OriginArchived = origin.archived
+		case err == nil:
+			// Not on the rail and not in the store: deleted. (A failed origin
+			// read labels nothing rather than guessing.)
+			v.OriginGone = true
+		}
+		out = append(out, v)
+	}
+	return out, err
+}
+
+// maxInboxDetailRunes is the detail the overview carries: all of it (a raise
+// is validated to items.MaxDetailRunes), so the host's full-detail view is
+// the whole item. Only a bounded session read drops detail (boundedOverview),
+// and marks each item it dropped it from.
+const maxInboxDetailRunes = items.MaxDetailRunes
+
+// maxClosedInboxItems bounds the recently closed items an --all read lists.
+const maxClosedInboxItems = 100
 
 // queueOverview is the QueryQueue read: entries (dismissed ones only when
 // asked), counts, the global inbox counts and the workgroup summary.
@@ -479,10 +593,24 @@ func (d *Daemon) queueOverview(fields map[string]string) queue.Overview {
 	}
 	d.queue.prune(live)
 	queue.Sort(out)
-	return queue.Overview{
-		Entries: out, Counts: queue.Count(out), Inbox: inbox,
+	ov := queue.Overview{
+		Entries: out, Counts: queue.Count(out), Inbox: queue.CountInbox(inbox), Items: inbox,
 		Summary: queue.Summarize(rows, out), Errors: errs,
 	}
+	if all {
+		src := d.queueSources()
+		if src.closed != nil {
+			list, more, err := src.closed(maxClosedInboxItems)
+			if err == nil {
+				ov.Closed, err = inboxItems(list, rows, src.origins, false)
+				ov.ClosedTruncated = more
+			}
+			if err != nil {
+				ov.Errors = append(ov.Errors, fmt.Sprintf("closed inbox items: %v", err))
+			}
+		}
+	}
+	return ov
 }
 
 // findQueueEntry re-derives the queue and returns the entry with id.
@@ -779,17 +907,51 @@ func (d *Daemon) queueItemState(ctx context.Context, e queue.Entry, verb, note s
 // boundedOverview keeps an overview within the session RPC response bound by
 // dropping the newest-ranked entries (counts and summary stay whole).
 func boundedOverview(o queue.Overview) queue.Overview {
-	truncated := false
-	for len(o.Entries) > 0 {
+	fits := func() bool {
 		b, err := json.Marshal(o)
-		if err == nil && len(b) <= sessionrpc.MaxResponseBody-256 {
-			break
+		return err == nil && len(b) <= sessionrpc.MaxResponseBody-512
+	}
+	// Closed items (history, uncounted) go first.
+	if !fits() && len(o.Closed) > 0 {
+		o.Closed, o.ClosedTruncated = nil, true
+	}
+	// Inbox items then lose their detail and suggestion (the counts and every
+	// item's identity stay), then, only if still too large, the least recently
+	// updated items go (the list is newest first), flagged so a reader never
+	// takes the list for the whole inbox.
+	omitted := 0
+	if !fits() && len(o.Items) > 0 {
+		o.Items = append([]queue.InboxItem(nil), o.Items...)
+		for i := range o.Items {
+			it := &o.Items[i]
+			if it.Detail != "" || it.Suggest != "" || len(it.Links) > 0 {
+				it.Detail, it.Suggest, it.Links, it.DetailOmitted = "", "", nil, true
+				omitted++
+			}
 		}
+	}
+	notes := append([]string(nil), o.Errors...)
+	if omitted > 0 {
+		notes = append(notes, fmt.Sprintf("details of %d inbox item(s) omitted to fit the response bound (the host read carries them)", omitted))
+	}
+	for !fits() && len(o.Items) > 0 {
+		o.Items = o.Items[:len(o.Items)*3/4]
+		o.ItemsTruncated = true
+	}
+	if o.ItemsTruncated {
+		notes = append(notes, fmt.Sprintf("inbox items truncated to the response bound: %d of %d listed (amux inbox items on a host terminal lists all)", len(o.Items), o.Inbox.Total()))
+	}
+	truncated := false
+	for len(o.Entries) > 0 && !fits() {
 		o.Entries = o.Entries[:len(o.Entries)*3/4]
 		truncated = true
 	}
 	if truncated {
-		o.Errors = append(append([]string(nil), o.Errors...), "entries truncated to the response bound")
+		notes = append(notes, "entries truncated to the response bound")
+	}
+	o.Errors = notes
+	if len(o.Errors) == 0 {
+		o.Errors = nil
 	}
 	return o
 }

@@ -655,8 +655,12 @@ func (d *DB) SetClaudeID(id, claudeID string) error {
 // together (one statement, so the pair can't tear).
 //
 // Archiving a session carries the active items in its inbox (a coordinator's
-// received items) over to the console's, in the same transaction: an archived
-// recipient can no longer act on them, and an item is never lost.
+// received items) over to the global inbox, in the same transaction: an
+// archived recipient can no longer act on them, and an item is never lost.
+// Archiving a workgroup (its coordinator) also closes the workgroup's
+// active fyi items (closeWorkgroupFYIs), in the same transaction: information about
+// finished work needs no action. Follow-ups, risks, outstanding work and
+// decisions stay open, labelled by their archived source where they are read.
 func (d *DB) SetArchivedFlag(id string, archived bool, archivedAt int64) error {
 	if !archived {
 		_, err := d.sql.Exec(`UPDATE sessions SET archived=?, archived_at=? WHERE id=?`, b2i(archived), archivedAt, id)
@@ -666,8 +670,34 @@ func (d *DB) SetArchivedFlag(id string, archived bool, archivedAt int64) error {
 		if _, err := q.Exec(`UPDATE sessions SET archived=?, archived_at=? WHERE id=?`, b2i(archived), archivedAt, id); err != nil {
 			return err
 		}
-		return carryOverItems(q, id, "recipient archived", Now())
+		now := Now()
+		// Close the workgroup's active fyi items before carrying the rest over,
+		// so a carry-over never reopens an fyi that is about to close.
+		if err := closeWorkgroupFYIsOf(q, id, now); err != nil {
+			return err
+		}
+		return carryOverItems(q, id, "recipient archived", now)
 	})
+}
+
+// closeWorkgroupFYIsOf runs closeWorkgroupFYIs when id is a workgroup's
+// coordinator.
+func closeWorkgroupFYIsOf(q querier, id string, now int64) error {
+	var s Session
+	var flag int64
+	err := q.QueryRow(`SELECT `+sessionCols+` FROM sessions WHERE id=?`, id).
+		Scan(&s.ID, &s.RootID, &s.Name, &s.Agent, &s.Model, &s.Mode,
+			&s.Repo, &s.Branch, &s.Dir, &s.ClaudeID, &s.Prompt, &s.Created, &s.Scope, &flag, &s.ArchivedAt)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if s.Role() != RoleCoordinator {
+		return nil
+	}
+	return closeWorkgroupFYIs(q, id, now)
 }
 
 // SetDir updates a session's sandbox dir (filled in for a workgroup root that

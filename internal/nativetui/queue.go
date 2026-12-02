@@ -45,6 +45,43 @@ type queuePanel struct {
 	// released are held questions this TUI handed back to their pane on
 	// focus (question_form.go), so each is released once.
 	released map[string]bool
+	// detail shows the selected inbox item in full (Enter / v toggles).
+	detail bool
+	// confirm is a pending bulk close of archived workgroups' items, waiting
+	// for y (any other key cancels).
+	confirm []queue.InboxItem
+}
+
+// The selection runs over the question entries, then the global inbox items
+// listed below them (inboxRows): every counted item that is not already a
+// question (decisions are), grouped by kind.
+
+// inboxRows is the inbox section's items in display order.
+func (q *queuePanel) inboxRows() []queue.InboxItem {
+	if q.ov == nil {
+		return nil
+	}
+	return queue.Flatten(queue.InboxGroups(q.ov.Items, true))
+}
+
+// rows is how many rows the selection runs over.
+func (q *queuePanel) rows() int {
+	if q.ov == nil {
+		return 0
+	}
+	return len(q.ov.Entries) + len(q.inboxRows())
+}
+
+// selectedItem is the highlighted inbox item, if the selection is on one.
+func (q *queuePanel) selectedItem() (queue.InboxItem, bool) {
+	if q.ov == nil || q.sel < len(q.ov.Entries) {
+		return queue.InboxItem{}, false
+	}
+	list := q.inboxRows()
+	if i := q.sel - len(q.ov.Entries); i < len(list) {
+		return list[i], true
+	}
+	return queue.InboxItem{}, false
 }
 
 func (q *queuePanel) interval() time.Duration {
@@ -99,10 +136,44 @@ func (m *model) applyQueue(d *core.Data) {
 		return
 	}
 	q.unavailable, q.reason = false, ""
+	prev := q.selectedID()
 	q.ov = &ov
-	if q.sel >= len(ov.Entries) {
-		q.sel = max(0, len(ov.Entries)-1)
+	// Keep the selection on the same entry or item when the list moves under
+	// it (a refresh after an action, a new question arriving above).
+	if i := q.indexOf(prev); i >= 0 {
+		q.sel = i
+	} else if n := q.rows(); q.sel >= n {
+		q.sel = max(0, n-1)
 	}
+}
+
+// selectedID is the selected row's entry or item id ("" for none).
+func (q *queuePanel) selectedID() string {
+	if e, ok := q.selectedEntry(); ok {
+		return e.ID
+	}
+	if it, ok := q.selectedItem(); ok {
+		return it.ID
+	}
+	return ""
+}
+
+// indexOf is the row index of an entry or item id, or -1.
+func (q *queuePanel) indexOf(id string) int {
+	if id == "" || q.ov == nil {
+		return -1
+	}
+	for i, e := range q.ov.Entries {
+		if e.ID == id {
+			return i
+		}
+	}
+	for i, it := range q.inboxRows() {
+		if it.ID == id {
+			return len(q.ov.Entries) + i
+		}
+	}
+	return -1
 }
 
 func (m *model) toggleQueue() tea.Cmd {
@@ -128,14 +199,67 @@ func (m *model) queueAnswer(e queue.Entry, fields map[string]string) tea.Cmd {
 	return tea.Batch(m.sendCmd(core.Action{Action: core.ActionQueueAnswer, Fields: fields}), m.refreshQueue())
 }
 
+// itemState moves one global inbox item as the user (the host acting as the
+// global inbox owner; no overseer session is needed).
+func (m *model) itemState(id, verb, note string) tea.Cmd {
+	return m.sendCmd(core.Action{Action: core.ActionItemState, ID: items.GlobalInbox(), Fields: map[string]string{
+		core.ItemIDField: id, core.ItemStateField: verb, core.ItemNoteField: note,
+	}})
+}
+
+// confirmBulkClose runs the confirmed bulk close: exactly the items the
+// prompt named (each re-checked by the daemon; one already closed is refused
+// on its own).
+func (m *model) confirmBulkClose(sel []queue.InboxItem) tea.Cmd {
+	cmds := make([]tea.Cmd, 0, len(sel)+1)
+	for _, it := range sel {
+		cmds = append(cmds, m.itemState(it.ID, queue.ItemVerbResolve, queue.BulkCloseNote))
+	}
+	m.status = fmt.Sprintf("closing %d item(s) from archived workgroups…", len(sel))
+	return tea.Batch(append(cmds, m.refreshQueue())...)
+}
+
 func (m *model) handleQueueKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	q := &m.qp
-	n := 0
-	if q.ov != nil {
-		n = len(q.ov.Entries)
+	n := q.rows()
+	if sel := q.confirm; sel != nil {
+		q.confirm = nil
+		if k.String() == "y" {
+			return m, m.confirmBulkClose(sel)
+		}
+		m.status = "bulk close cancelled"
+		return m, nil
+	}
+	if it, ok := q.selectedItem(); ok {
+		switch k.String() {
+		case "enter", "v":
+			q.detail = !q.detail
+			return m, nil
+		case "a":
+			if it.State != items.StateOpen {
+				m.status = "item " + it.ID + " is already acknowledged"
+				return m, nil
+			}
+			m.status = "acknowledging item " + it.ID + "…"
+			return m, tea.Batch(m.itemState(it.ID, queue.ItemVerbAck, ""), m.refreshQueue())
+		case "x":
+			m.status = "resolving item " + it.ID + "…"
+			return m, tea.Batch(m.itemState(it.ID, queue.ItemVerbResolve, "resolved in the TUI"), m.refreshQueue())
+		case "d":
+			m.status = "dismissing item " + it.ID + "…"
+			return m, tea.Batch(m.itemState(it.ID, queue.ItemVerbDismiss, "dismissed in the TUI"), m.refreshQueue())
+		}
 	}
 	e, has := q.selectedEntry()
 	switch key := k.String(); key {
+	case "X":
+		if q.ov != nil {
+			if sel := queue.Flatten(queue.InboxGroups(queue.ArchivedBacklog(q.ov.Items), false)); len(sel) > 0 {
+				q.confirm = sel
+			} else {
+				m.status = "no items from archived workgroups"
+			}
+		}
 	case "i", "esc", "q", "ctrl+c":
 		q.open = false
 	case "up", "k":
@@ -176,6 +300,12 @@ func (m *model) handleQueueKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if has {
 			m.status = "dismissing " + e.ID + "…"
 			return m, tea.Batch(m.sendCmd(core.Action{Action: core.ActionQueueDismiss, Fields: map[string]string{core.QueueEntryField: e.ID}}), m.refreshQueue())
+		}
+	case "x":
+		// Resolve a decision without answering it (it no longer needs one).
+		if has && e.Kind == queue.KindDecision {
+			m.status = "resolving item " + e.Item + "…"
+			return m, tea.Batch(m.itemState(e.Item, queue.ItemVerbResolve, "resolved in the TUI"), m.refreshQueue())
 		}
 	case "a":
 		if has && e.Kind == queue.KindDecision {
@@ -229,15 +359,22 @@ func firstNonEmptyText(s ...string) string {
 // to say or the daemon cannot answer).
 func (m *model) queueSummaryLine() string {
 	ov := m.qp.ov
-	if ov == nil || (ov.Counts.Total == 0 && ov.Inbox.Open == 0) {
+	// The inbox count is the items the panel lists below the questions:
+	// every active global inbox item except the decisions, which are
+	// counted (and listed) as questions.
+	inbox := 0
+	if ov != nil {
+		inbox = ov.Inbox.Total() - ov.Inbox.ByKind[items.KindDecisionNeeded]
+	}
+	if ov == nil || (ov.Counts.Total == 0 && inbox == 0) {
 		return ""
 	}
 	parts := []string{}
 	if ov.Counts.Total > 0 {
 		parts = append(parts, attnTextStyle.Render(fmt.Sprintf("%d %s", ov.Counts.Total, pluralWord(ov.Counts.Total, "question", "questions"))))
 	}
-	if ov.Inbox.Open > 0 {
-		parts = append(parts, dimStyle.Render(fmt.Sprintf("%d inbox", ov.Inbox.Open)))
+	if inbox > 0 {
+		parts = append(parts, dimStyle.Render(fmt.Sprintf("%d inbox", inbox)))
 	}
 	return " " + strings.Join(parts, dimStyle.Render(" · ")) + dimStyle.Render(" · ") + keyStyle.Render("i")
 }
@@ -301,18 +438,101 @@ func (m *model) queueLayout(w, h int) queueLayout {
 	s := q.ov.Summary
 	l.head = append(l.head, hang(" ", fmt.Sprintf("workgroups: %d need you · %d running · %d review/merge · %d done   global inbox: %d open · %d acknowledged",
 		s.NeedsYou, s.Running, s.Review, s.Done, q.ov.Inbox.Open, q.ov.Inbox.Acknowledged), w, dimFn, true)...)
-	if len(q.ov.Entries) == 0 {
+	if sel := q.confirm; sel != nil {
+		l.head = append(l.head, "")
+		l.head = append(l.head, hang(" ", fmt.Sprintf("Close %d item(s) from archived workgroups (%s)? History is kept; each can be reopened.",
+			len(sel), queue.KindSummary(sel)), w, nil, true)...)
+		l.head = append(l.head, fitLine(" "+keyStyle.Render("y")+dimStyle.Render(" close them  ")+keyStyle.Render("any other key")+dimStyle.Render(" cancel"), w))
+	}
+	inbox := queue.InboxGroups(q.ov.Items, true)
+	if len(q.ov.Entries) == 0 && len(inbox) == 0 {
 		l.head = append(l.head, "", dimStyle.Render(" nothing is waiting on you"))
 		return l
 	}
 	l.head = append(l.head, "")
+	if len(q.ov.Entries) == 0 {
+		l.body = append(l.body, dimStyle.Render(" no questions"), "")
+	}
+	byID := queue.ItemByID(q.ov.Items)
 	for i, e := range q.ov.Entries {
 		start := len(l.body)
-		l.body = append(l.body, queueEntryLines(e, i == q.sel, w)...)
+		var it *queue.InboxItem
+		if v, ok := byID[e.Item]; ok && e.Kind == queue.KindDecision {
+			it = &v
+		}
+		l.body = append(l.body, decisionEntryLines(e, it, i == q.sel, w)...)
 		l.spans = append(l.spans, [2]int{start, len(l.body)})
+	}
+	if len(inbox) > 0 {
+		now := time.Now()
+		listed := len(queue.Flatten(inbox))
+		head := fmt.Sprintf(" Global inbox · %d %s", listed, pluralWord(listed, "item", "items"))
+		if n := q.ov.Inbox.ByKind[items.KindDecisionNeeded]; n > 0 {
+			head += fmt.Sprintf(" (+%d %s above)", n, pluralWord(n, "decision", "decisions"))
+		}
+		l.body = append(l.body, fitLine(titleStyle.Render(head), w))
+		if q.ov.Inbox.ArchivedOrigin > 0 {
+			l.body = append(l.body, fitLine(dimStyle.Render(fmt.Sprintf("   %d from archived workgroups · ", q.ov.Inbox.ArchivedOrigin))+keyStyle.Render("X")+dimStyle.Render(" close them all"), w))
+		}
+		if q.ov.ItemsTruncated {
+			l.body = append(l.body, fitLine(attnTextStyle.Render(fmt.Sprintf("   %d of %d listed: the read was truncated", len(q.ov.Items), q.ov.Inbox.Total())), w))
+		}
+		row := len(q.ov.Entries)
+		for _, g := range inbox {
+			l.body = append(l.body, "", fitLine(" "+attnTextStyle.Render(g.Kind)+dimStyle.Render(fmt.Sprintf(" (%d)", len(g.Items))), w))
+			for _, it := range g.Items {
+				start := len(l.body)
+				l.body = append(l.body, inboxItemLines(it, row == q.sel, q.detail, w, now)...)
+				l.spans = append(l.spans, [2]int{start, len(l.body)})
+				row++
+			}
+		}
 	}
 	l.avail = max(1, h-len(l.head))
 	return l
+}
+
+// inboxItemLines renders one global inbox item: kind is the group heading,
+// so a row is its title, source workgroup (with an archived marker), age and
+// state. The selected item adds its detail (in full with detail on), the
+// suggested action, references and its keys. Agent text is plain text.
+func inboxItemLines(it queue.InboxItem, selected, detail bool, w int, now time.Time) []string {
+	dim := dimFn
+	meta := " · " + truncate(flat(it.From()), 48) + " · " + queue.Age(now, it.Updated)
+	if it.State != items.StateOpen {
+		meta += " · " + it.State
+	}
+	if !selected {
+		return []string{truncate("   "+flat(it.Title)+dimStyle.Render(meta), w)}
+	}
+	out := hang(keyStyle.Render(" ▸ "), flat(it.Title), w, nil, true)
+	out = append(out, hang("     ", strings.TrimPrefix(meta, " · ")+" · "+it.ID, w, dim, true)...)
+	if it.Detail != "" {
+		lines := hang("     ", it.Detail, w, dim, false)
+		if !detail && len(lines) > 2 {
+			lines = append(lines[:2:2], dim("     …"))
+		}
+		out = append(out, lines...)
+	}
+	if it.DetailOmitted {
+		out = append(out, fitLine(dim("     (detail omitted from this read)"), w))
+	}
+	if it.Suggest != "" {
+		out = append(out, hang(dim("     suggested: "), it.Suggest, w, dim, true)...)
+	}
+	for _, r := range it.PRs {
+		out = append(out, fitLine(dim("     pr: "+flat(r)), w))
+	}
+	for _, r := range it.Links {
+		out = append(out, fitLine(dim("     link: "+flat(r)), w))
+	}
+	hints := [][2]string{{"Enter", "detail"}}
+	if it.State == items.StateOpen {
+		hints = append(hints, [2]string{"a", "ack"})
+	}
+	hints = append(hints, [2]string{"x", "resolve"}, [2]string{"d", "dismiss"})
+	out = append(out, keyHintLines("     ", hints, w)...)
+	return append(out, "")
 }
 
 func (m *model) queueLines(w, h int) []string {
@@ -330,6 +550,9 @@ func (m *model) queueLines(w, h int) []string {
 // (all of it, when it fits) are in view.
 func (m *model) queueSelect(i int) {
 	q := &m.qp
+	if i != q.sel {
+		q.detail = false
+	}
 	q.sel = i
 	l := m.queueLayout(m.mainWidth(), m.paneRows())
 	s, e := l.selSpan(q.sel)
@@ -399,12 +622,25 @@ func (m *model) queuePage(dir int) {
 // chips, options with descriptions) to the width, so the full text is always
 // one keypress away.
 func queueEntryLines(e queue.Entry, selected bool, w int) []string {
+	return decisionEntryLines(e, nil, selected, w)
+}
+
+// decisionEntryLines is queueEntryLines with a decision entry's inbox item
+// (nil for every other entry): the item labels the source with its workgroup
+// name and archived marker, and adds the resolve key.
+func decisionEntryLines(e queue.Entry, it *queue.InboxItem, selected bool, w int) []string {
 	who := e.Session
 	if e.SessionTitle != "" && e.SessionTitle != e.Session {
 		who = e.SessionTitle
 	}
 	if e.Workgroup != "" && e.Workgroup != e.Session {
 		who = e.Workgroup + "/" + who
+	}
+	if it != nil {
+		who = it.From()
+		if it.State != items.StateOpen {
+			who += " · " + it.State
+		}
 	}
 	if !selected {
 		head := "  " + attnTextStyle.Render(e.Kind) + dimStyle.Render(" · "+truncate(flat(who), 40)+" · "+e.ID)
@@ -449,9 +685,39 @@ func queueEntryLines(e queue.Entry, selected bool, w int) []string {
 		if e.Suggest != "" {
 			out = append(out, hang(dim("    suggested: "), e.Suggest, w, dim, true)...)
 		}
-		out = append(out, keys(keyStyle.Render("r")+dim(" answer  ")+keyStyle.Render("a")+dim(" acknowledge  ")+keyStyle.Render("d")+dim(" dismiss"))...)
+		hints := [][2]string{{"r", "answer"}}
+		if it == nil || it.State == items.StateOpen {
+			hints = append(hints, [2]string{"a", "acknowledge"})
+		}
+		hints = append(hints, [2]string{"x", "resolve"}, [2]string{"d", "dismiss"})
+		out = append(out, keyHintLines("    ", hints, w)...)
 	}
 	return append(out, "")
+}
+
+// keyHintLines lays key hints (key, label) out after indent, as many per
+// line as fit the width, so a narrow pane wraps them instead of cutting one
+// off.
+func keyHintLines(indent string, hints [][2]string, w int) []string {
+	var out []string
+	line, width := indent, len(indent)
+	for i, h := range hints {
+		n := len(h[0]) + 1 + len(h[1])
+		sep := ""
+		if width > len(indent) {
+			sep = "  "
+		}
+		if width > len(indent) && width+len(sep)+n > w {
+			out = append(out, fitLine(line, w))
+			line, width, sep = indent, len(indent), ""
+		}
+		line += dimStyle.Render(sep) + keyStyle.Render(h[0]) + dimStyle.Render(" "+h[1])
+		width += len(sep) + n
+		if i == len(hints)-1 {
+			out = append(out, fitLine(line, w))
+		}
+	}
+	return out
 }
 
 // flat flattens agent text to one display line with no control characters.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"amux/internal/core"
 	"amux/internal/items"
@@ -93,23 +94,33 @@ func cmdQueue(args []string) error {
 	case "questions":
 		return questionList(args, os.Stdout)
 	case "show":
+		if len(args) >= 1 && isItemID(args[0]) {
+			return inboxItemShow(args, os.Stdout)
+		}
 		return questionShow(args, os.Stdout)
 	case "cancel":
 		return inboxCancel(args)
 	case "release":
 		return inboxRelease(args)
+	case "items":
+		return inboxItemsCmd(args, os.Stdout)
+	case "resolve", "close", "done":
+		return inboxItemVerb(queue.ItemVerbResolve, "resolved", args)
+	case "close-archived":
+		return closeArchivedCmd(args, os.Stdin, os.Stdout, stdinInteractive())
 	case "dismiss":
+		if len(args) >= 1 && isItemID(args[0]) {
+			return inboxItemVerb(queue.ItemVerbDismiss, "dismissed", args)
+		}
 		if len(args) != 1 {
 			return usageErr("inbox dismiss")
 		}
 		return queueHostAction(core.Action{Action: core.ActionQueueDismiss, Fields: map[string]string{core.QueueEntryField: args[0]}}, "dismissed "+args[0])
 	case "ack", "acknowledge":
-		if len(args) != 1 {
+		if len(args) < 1 {
 			return usageErr("inbox ack")
 		}
-		return queueHostAction(core.Action{Action: core.ActionItemState, ID: items.GlobalInbox(), Fields: map[string]string{
-			core.ItemIDField: args[0], core.ItemStateField: items.VerbAck,
-		}}, "acknowledged "+args[0])
+		return inboxItemVerb(queue.ItemVerbAck, "acknowledged", args)
 	case "help", "-h", "--help":
 		return showHelp("inbox")
 	}
@@ -190,12 +201,23 @@ func queueList(args []string, w io.Writer) error {
 func renderQueue(w io.Writer, o queue.Overview) {
 	s := o.Summary
 	fmt.Fprintf(w, "workgroups: %d need you · %d running · %d waiting for review/merge · %d done\n", s.NeedsYou, s.Running, s.Review, s.Done)
-	fmt.Fprintf(w, "global inbox: %d open · %d acknowledged\n", o.Inbox.Open, o.Inbox.Acknowledged)
+	fmt.Fprintf(w, "global inbox: %d open · %d acknowledged", o.Inbox.Open, o.Inbox.Acknowledged)
+	var parts []string
+	for _, k := range items.Kinds() {
+		if n := o.Inbox.ByKind[k]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, k))
+		}
+	}
+	if len(parts) > 0 { // an older daemon sends no per-kind counts
+		fmt.Fprintf(w, " (%s)", strings.Join(parts, ", "))
+	}
+	fmt.Fprintln(w)
 	if len(o.Entries) == 0 {
 		fmt.Fprintln(w, "\nno pending questions")
 	} else {
 		fmt.Fprintf(w, "\n%d pending question(s):\n", o.Counts.Total)
 	}
+	byID := queue.ItemByID(o.Items)
 	for _, e := range o.Entries {
 		who := e.Session
 		if e.SessionTitle != "" && e.SessionTitle != e.Session {
@@ -245,9 +267,15 @@ func renderQueue(w io.Writer, o queue.Overview) {
 			for _, pr := range e.PRs {
 				fmt.Fprintf(w, "    pr: %s\n", oneLine(pr, 80))
 			}
-			fmt.Fprintf(w, "    item %s · answer: amux inbox answer %s <text> · amux inbox ack %s\n", e.Item, e.ID, e.Item)
+			if it, ok := byID[e.Item]; ok {
+				fmt.Fprintf(w, "    from %s · %s · %s\n", oneLine(it.From(), 60), it.State, queue.Age(time.Now(), it.Updated))
+			}
+			fmt.Fprintf(w, "    item %s · answer: amux inbox answer %s <text> · amux inbox ack %s (or resolve, dismiss)\n", e.Item, e.ID, e.Item)
 		}
 	}
+	// Every counted global inbox item is listed below the questions; the
+	// decisions were listed above as questions and are not repeated.
+	renderInboxSection(w, o, time.Now(), true)
 	if len(s.Workgroups) > 0 {
 		fmt.Fprintln(w, "\nworkgroups:")
 		for _, g := range s.Workgroups {
