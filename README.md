@@ -685,7 +685,7 @@ Opt out with `amux config set update.auto off` or `AMUX_NO_AUTO_UPDATE=1`. See
 
 ### From source
 
-Requires Go **1.26.11 or a newer patched release**.
+Requires Go **1.26.12 or a newer patched release**.
 
 ```sh
 git clone https://github.com/Kchymet/agent-multiplexer.git
