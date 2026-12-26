@@ -348,8 +348,10 @@ func harnessSettingLabel(key, value string) string {
 		return "on"
 	case key == harnessbin.KeyInterval:
 		return harnessbin.DefaultCheckInterval.String()
-	case strings.HasSuffix(key, ".channel"):
-		return "(release default)"
+	case key == harnessbin.KeyClaudeChannel:
+		return harnessbin.DefaultClaudeChannel
+	case key == "harnesses.codex.channel":
+		return "(no release channels)"
 	default:
 		return "(none: managed install, then PATH)"
 	}

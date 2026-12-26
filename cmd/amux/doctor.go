@@ -97,7 +97,11 @@ func cmdDoctor() error {
 			if harnessbin.Supported(d.bin) {
 				m := harnessManager()
 				st := m.LoadState(d.bin)
-				if st.Available != "" {
+				settings, _ := harnessbin.LoadSettings()
+				if label := cachedChannel(settings, d.bin, st); label != "" {
+					fmt.Printf("      managed channel: %s\n", label)
+				}
+				if st.Available != "" && st.CheckedChannel == settings.Channel(d.bin) {
 					fmt.Printf("      update %s available — amux harness update %s\n", st.Available, d.bin)
 				}
 				if m.Current(d.bin) == "" {

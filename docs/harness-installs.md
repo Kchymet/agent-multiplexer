@@ -15,7 +15,7 @@ rules, and [Opting out](#opting-out) to keep the old behaviour (launch whatever
 ```sh
 amux harness adopt                 # managed copies of the harnesses you use (what the daemon does)
 amux harness adopt --dry-run       # what adoption would do, and why
-amux harness install claude        # Claude Code, "stable" channel
+amux harness install claude        # Claude Code, configured channel (default stable)
 amux harness install codex         # Codex, latest release
 amux harness ls                    # what each harness launches, installed versions
 amux harness update                # update every managed harness
@@ -26,6 +26,36 @@ amux harness check                 # look for a newer release without installing
 amux harness gc                    # delete versions nothing uses
 amux harness uninstall codex       # go back to the Codex on your PATH (and stop adopting it)
 ```
+
+## Choosing a Claude Code release channel
+
+Claude Code defaults to `stable`. Your own installation may follow `latest`
+and receive a build before amux does. To change the managed copy, use either
+command below.
+
+```sh
+amux harness update claude --channel latest
+amux harness install claude --channel stable
+```
+
+Both commands save `harnesses.claude.channel` before downloading. The choice
+persists even if a pin skips the update, a download fails, or you pass
+`--no-activate`. Future manual and automatic updates use it. Switching back
+with `update claude --channel stable` can activate an older release. To
+restore the default, run `amux config unset harnesses.claude.channel`.
+
+A positional release such as `amux harness install claude latest` or
+`amux harness install claude 2.1.352` applies once. Omit it when using
+`--channel`. Codex has one release feed, so target Claude alone when
+setting a channel.
+
+`amux harness check claude` compares stable with latest when following
+stable. If latest is newer, a successful comparison looks like
+`claude: 2.1.352 is up to date on stable (default) (latest: 2.1.358)`.
+The comparison is optional and times out after two seconds. `amux harness ls`,
+`amux version` and `amux doctor` show the managed channel and its source
+using local settings and cached comparisons, without contacting release
+servers. The JSON listing includes `channel` and `channel_source` for Claude.
 
 ## Where the binaries come from
 

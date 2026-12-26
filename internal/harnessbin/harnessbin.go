@@ -70,6 +70,10 @@ type State struct {
 	Previous string `json:"previous,omitempty"`
 	// Available is the newest version the last update check saw (notify mode).
 	Available string `json:"available,omitempty"`
+	// CheckedChannel identifies the feed behind Available. Latest is a
+	// comparison only and never an automatic update candidate.
+	CheckedChannel string `json:"checked_channel,omitempty"`
+	Latest         string `json:"latest,omitempty"`
 	// CheckedAt is when the last update check completed.
 	CheckedAt time.Time `json:"checked_at,omitempty"`
 	// CheckError is the last update check's failure, if any.
@@ -435,13 +439,17 @@ func (m *Manager) Rollback(kind string) (from, to string, err error) {
 }
 
 // RecordCheck stores the result of an update check.
-func (m *Manager) RecordCheck(kind, available string, checkErr error) error {
+func (m *Manager) RecordCheck(kind, channel, available, latest string, checkErr error) error {
 	unlock, err := m.lock(kind)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	st := m.LoadState(kind)
+	if st.CheckedChannel != channel {
+		st.Available = ""
+	}
+	st.CheckedChannel, st.Latest = channel, latest
 	st.CheckedAt = m.now().UTC()
 	st.CheckError = ""
 	if checkErr != nil {

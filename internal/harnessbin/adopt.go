@@ -109,7 +109,7 @@ func (m *Manager) Adopt(ctx context.Context, settings Settings, input func(kind 
 			f(r)
 		}
 		if ok {
-			r.Version, r.Err = m.adopt(ctx, kind, settings.Kind(kind).Channel, in.PathVersion)
+			r.Version, r.Err = m.adopt(ctx, kind, settings.Channel(kind), in.PathVersion)
 			r.Adopted = r.Err == nil
 			if err := m.recordAdopt(kind, r.Err); err != nil && r.RecordErr == nil {
 				r.RecordErr = err

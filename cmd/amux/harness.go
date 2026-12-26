@@ -95,13 +95,71 @@ func kindsArg(m *harnessbin.Manager, args []string, all bool) ([]string, error) 
 	return out, nil
 }
 
+// Save only after parsing every operand so a mixed update cannot partially
+// change settings. The preference survives pins and download failures.
+func channelSettings(kinds []string, channel string, save bool) (harnessbin.Settings, error) {
+	if save {
+		if channel == "" {
+			return harnessbin.Settings{}, fmt.Errorf("--channel requires stable or latest")
+		}
+		for _, k := range kinds {
+			if k != "claude" {
+				return harnessbin.Settings{}, fmt.Errorf("%s does not support --channel (use amux harness update claude --channel %s)", k, channel)
+			}
+		}
+		if err := harnessbin.Set(harnessbin.KeyClaudeChannel, channel); err != nil {
+			return harnessbin.Settings{}, err
+		}
+	}
+	return harnessbin.LoadSettings()
+}
+
+func channelSource(s harnessbin.Settings, k string) string {
+	if s.Channel(k) == "" {
+		return ""
+	}
+	if s.Kind(k).Channel == "" {
+		return "default"
+	}
+	return "config"
+}
+
+func channelLabel(channel, source, latest string) string {
+	if channel == "" {
+		return ""
+	}
+	label := channel + " (" + source + ")"
+	if latest != "" {
+		label += " (latest: " + latest + ")"
+	}
+	return label
+}
+
+func channelSuffix(s harnessbin.Settings, k, latest string) string {
+	if ch := s.Channel(k); ch != "" {
+		return " on " + channelLabel(ch, channelSource(s, k), latest)
+	}
+	return ""
+}
+
+// Only display cached comparisons for the channel that produced them.
+func cachedChannel(s harnessbin.Settings, k string, st harnessbin.State) string {
+	ch := s.Channel(k)
+	latest := ""
+	if ch == "stable" && st.CheckedChannel == ch && st.Latest != "" {
+		latest = st.Latest + " cached"
+	}
+	return channelLabel(ch, channelSource(s, k), latest)
+}
+
 type harnessListEntry struct {
-	Kind      string           `json:"kind"`
-	Binary    agent.Binary     `json:"binary"`
-	Current   string           `json:"current,omitempty"`
-	Installed []string         `json:"installed,omitempty"`
-	State     harnessbin.State `json:"state"`
-	Channel   string           `json:"channel,omitempty"`
+	Kind          string           `json:"kind"`
+	Binary        agent.Binary     `json:"binary"`
+	Current       string           `json:"current,omitempty"`
+	Installed     []string         `json:"installed,omitempty"`
+	State         harnessbin.State `json:"state"`
+	ChannelSource string           `json:"channel_source,omitempty"`
+	Channel       string           `json:"channel,omitempty"`
 }
 
 func harnessList(args []string) error {
@@ -111,14 +169,18 @@ func harnessList(args []string) error {
 		return err
 	}
 	m := harnessManager()
-	settings, _ := harnessbin.LoadSettings()
+	settings, err := harnessbin.LoadSettings()
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var entries []harnessListEntry
 	for _, k := range harnessbin.Kinds {
 		entries = append(entries, harnessListEntry{
 			Kind: k, Binary: agent.ResolveBinary(ctx, k), Current: m.Current(k),
-			Installed: m.Installed(k), State: m.LoadState(k), Channel: settings.Kind(k).Channel,
+			Installed: m.Installed(k), State: m.LoadState(k),
+			Channel: settings.Channel(k), ChannelSource: channelSource(settings, k),
 		})
 	}
 	if *asJSON {
@@ -138,6 +200,9 @@ func harnessList(args []string) error {
 	for _, e := range entries {
 		fmt.Printf("%s\n", e.Kind)
 		fmt.Printf("  launches  %s  (%s)\n", e.Binary.Path, e.Binary.Label())
+		if label := cachedChannel(settings, e.Kind, e.State); label != "" {
+			fmt.Printf("  channel   %s\n", label)
+		}
 		if len(e.Installed) == 0 {
 			note := "amux harness install " + e.Kind
 			if e.State.Declined {
@@ -165,7 +230,7 @@ func harnessList(args []string) error {
 			}
 			fmt.Printf("  %s%-12s %s\n", mark, v, strings.Join(marks, ", "))
 		}
-		if e.State.Available != "" {
+		if e.State.Available != "" && e.State.CheckedChannel == e.Channel {
 			fmt.Printf("  update    %s available (amux harness update %s)\n", e.State.Available, e.Kind)
 		}
 		if e.State.CheckError != "" {
@@ -184,60 +249,106 @@ func harnessList(args []string) error {
 func harnessInstall(args []string) error {
 	fs := newCmdFlagSet("harness install")
 	noActivate := fs.Bool("no-activate", false, "")
-	if err := parseCmdFlags(fs, "harness install", reorderFlags(args)); err != nil {
-		return err
-	}
-	if fs.NArg() < 1 || fs.NArg() > 2 {
-		return fmt.Errorf("usage: amux harness install <claude|codex> [<version>|stable|latest] [--no-activate]")
-	}
-	kind, err := parseKind(fs.Arg(0))
+	channel := fs.String("channel", "", "")
+	pos, err := parseCmdFlagsAnyOrder(fs, "harness install", args)
 	if err != nil {
 		return err
 	}
-	request := fs.Arg(1)
-	if request == "" {
-		settings, _ := harnessbin.LoadSettings()
-		request = settings.Kind(kind).Channel
+	if len(pos) < 1 || len(pos) > 2 {
+		return fmt.Errorf("usage: amux harness install <claude|codex> [<version>|stable|latest] [--channel <ch>] [--no-activate]")
+	}
+	kind, err := parseKind(pos[0])
+	if err != nil {
+		return err
+	}
+	save := visited(fs, "channel")
+	if save && len(pos) == 2 {
+		return fmt.Errorf("--channel cannot be combined with a positional version or channel")
+	}
+	settings, err := channelSettings([]string{kind}, *channel, save)
+	if err != nil {
+		return err
+	}
+	request := settings.Channel(kind)
+	if len(pos) == 2 {
+		if pos[1] == "" {
+			return fmt.Errorf("expected a version or channel")
+		}
+		request = pos[1]
 	}
 	m := harnessManager()
 	ctx, cancel := harnessCtx()
 	defer cancel()
-	fmt.Fprintf(os.Stderr, "installing %s %s…\n", kind, orElse(request, "(default channel)"))
+	fmt.Fprintf(os.Stderr, "installing %s %s…\n", kind, orElse(request, "latest release"))
 	v, err := m.Install(ctx, kind, request, !*noActivate)
 	if err != nil {
-		return err
+		if len(pos) == 2 {
+			return fmt.Errorf("install %s %s: %w", kind, request, err)
+		}
+		return fmt.Errorf("install %s%s: %w", kind, channelSuffix(settings, kind, ""), err)
+	}
+	suffix := ""
+	if kind == "claude" {
+		if len(pos) == 2 {
+			suffix = " (updates follow " + channelLabel(settings.Channel(kind), channelSource(settings, kind), "") + ")"
+			if !harnessbin.ValidVersion(request) {
+				suffix = " on " + channelLabel(request, "one-time", m.NewerLatest(ctx, kind, request, v)) + suffix
+			}
+		} else {
+			latest := m.NewerLatest(ctx, kind, request, v)
+			suffix = channelSuffix(settings, kind, latest)
+			if !*noActivate {
+				_ = m.RecordCheck(kind, request, v, latest, nil)
+			}
+		}
 	}
 	if *noActivate {
-		fmt.Printf("%s %s installed (not active; current is %s)\n", kind, v, orElse(m.Current(kind), "none"))
+		fmt.Printf("%s %s installed%s (not active; current is %s)\n", kind, v, suffix, orElse(m.Current(kind), "none"))
 		return nil
 	}
-	fmt.Printf("%s %s installed and active at %s\n", kind, v, m.BinPath(kind, v))
+	fmt.Printf("%s %s installed and active%s at %s\n", kind, v, suffix, m.BinPath(kind, v))
 	fmt.Println("new sessions launch it; running sessions keep their version until restarted")
 	reportGC(m, kind)
 	return nil
 }
 
 func harnessUpdate(args []string) error {
-	m := harnessManager()
-	kinds, err := kindsArg(m, args, false)
+	fs := newCmdFlagSet("harness update")
+	channel := fs.String("channel", "", "")
+	pos, err := parseCmdFlagsAnyOrder(fs, "harness update", args)
 	if err != nil {
 		return err
 	}
-	settings, _ := harnessbin.LoadSettings()
+	m := harnessManager()
+	kinds, err := kindsArg(m, pos, false)
+	if err != nil {
+		return err
+	}
+	settings, err := channelSettings(kinds, *channel, visited(fs, "channel"))
+	if err != nil {
+		return err
+	}
 	ctx, cancel := harnessCtx()
 	defer cancel()
 	var errs []error
 	for _, k := range kinds {
-		from, to, err := m.Update(ctx, k, settings.Kind(k).Channel)
+		ch := settings.Channel(k)
+		from, to, err := m.Update(ctx, k, ch)
+		latest := ""
+		if err == nil && ch != "" {
+			latest = m.NewerLatest(ctx, k, ch, to)
+			_ = m.RecordCheck(k, ch, to, latest, nil)
+		}
+		suffix := channelSuffix(settings, k, latest)
 		switch {
 		case errors.Is(err, harnessbin.ErrPinned):
-			fmt.Printf("%s: %v — skipped\n", k, err)
+			fmt.Printf("%s: %v — skipped%s\n", k, err, suffix)
 		case err != nil:
-			errs = append(errs, fmt.Errorf("%s: %w", k, err))
+			errs = append(errs, fmt.Errorf("%s%s: %w", k, suffix, err))
 		case from == to:
-			fmt.Printf("%s: %s is already the newest\n", k, to)
+			fmt.Printf("%s: %s is already the newest%s\n", k, to, suffix)
 		default:
-			fmt.Printf("%s: %s → %s (running sessions keep %s until restarted)\n", k, orElse(from, "none"), to, orElse(from, "their version"))
+			fmt.Printf("%s: %s → %s%s (running sessions keep %s until restarted)\n", k, orElse(from, "none"), to, suffix, orElse(from, "their version"))
 			reportGC(m, k)
 		}
 	}
@@ -306,27 +417,33 @@ func harnessCheck(args []string) error {
 	if err != nil {
 		return err
 	}
-	settings, _ := harnessbin.LoadSettings()
+	settings, err := harnessbin.LoadSettings()
+	if err != nil {
+		return err
+	}
 	ctx, cancel := harnessCtx()
 	defer cancel()
 	var errs []error
 	for _, k := range kinds {
-		v, err := m.Resolve(ctx, k, settings.Kind(k).Channel)
+		ch := settings.Channel(k)
+		v, err := m.Resolve(ctx, k, ch)
+		latest := m.NewerLatest(ctx, k, ch, v)
+		suffix := channelSuffix(settings, k, latest)
 		if m.Current(k) != "" {
-			_ = m.RecordCheck(k, v, err)
+			_ = m.RecordCheck(k, ch, v, latest, err)
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", k, err))
+			errs = append(errs, fmt.Errorf("%s%s: %w", k, suffix, err))
 			continue
 		}
 		cur := m.Current(k)
 		switch {
 		case cur == "":
-			fmt.Printf("%s: newest %s (not installed by amux)\n", k, v)
+			fmt.Printf("%s: newest %s%s (not installed by amux)\n", k, v, suffix)
 		case harnessbin.CompareVersions(v, cur) > 0:
-			fmt.Printf("%s: %s available (current %s)\n", k, v, cur)
+			fmt.Printf("%s: %s available%s (current %s)\n", k, v, suffix, cur)
 		default:
-			fmt.Printf("%s: %s is up to date\n", k, cur)
+			fmt.Printf("%s: %s is up to date%s\n", k, cur, suffix)
 		}
 	}
 	return errors.Join(errs...)
@@ -429,20 +546,6 @@ func reportGC(m *harnessbin.Manager, kind string) error {
 		fmt.Fprintf(os.Stderr, "%s: gc: %v\n", kind, err)
 	}
 	return err
-}
-
-// reorderFlags moves flags after positionals to the front so `install claude
-// 1.2.3 --no-activate` parses.
-func reorderFlags(args []string) []string {
-	var flags, pos []string
-	for _, a := range args {
-		if strings.HasPrefix(a, "-") {
-			flags = append(flags, a)
-		} else {
-			pos = append(pos, a)
-		}
-	}
-	return append(flags, pos...)
 }
 
 // adoptionStatus describes a harness's last automatic-adoption decision and
