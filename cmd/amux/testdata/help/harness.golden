@@ -10,21 +10,26 @@ update/pin/rollback swap atomically. New sessions get the current version;
 running sessions are restarted onto it when idle between turns, resuming their
 conversations (harnesses.restart_sessions off keeps them on their version).
 
+Use amux harness update claude --channel latest to switch channels.
+Both install and update save --channel for future automatic updates.
+A positional version or channel on install applies once. Codex has no channels.
+
 Binary resolution: AMUX_<KIND>_BIN, then config harnesses.<kind>.bin, then the
 amux-managed install, then your own install on PATH. Settings (amux config):
   harnesses.update off|notify|auto   daemon-scheduled adoption + updates (default auto;
                                      AMUX_NO_HARNESS_AUTO_UPDATE=1 turns it off)
   harnesses.restart_sessions on|off  restart idle running sessions onto a new version (default on)
   harnesses.check_interval <dur>     how often it runs (default 24h, min 1h)
-  harnesses.<kind>.channel <ch>      release channel to follow (claude: stable|latest)
+  harnesses.claude.channel stable|latest  Claude Code release channel (default stable)
   harnesses.<kind>.bin <path>        explicit binary override
 amux disables the harnesses' own self-updaters in sessions it launches.
 
 commands:
   ls                      which binary each harness launches, installed versions, updates (the default)
-  install <kind> [<version>|stable|latest] [--no-activate]
+  install <kind> [<version>|stable|latest] [--channel <ch>] [--no-activate]
                           download and activate a version
-  update [<kind>...]      install and activate the newest release (skips pinned harnesses)
+  update [<kind>...] [--channel <ch>]
+                          install and activate the newest release (skips pinned harnesses)
   pin <kind> [<version>]  activate and freeze a version (default: the current one)
   unpin <kind>            allow updates again
   rollback <kind>         re-activate the previously active version

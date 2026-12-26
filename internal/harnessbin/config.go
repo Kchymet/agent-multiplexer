@@ -155,11 +155,24 @@ func (s Settings) Interval() time.Duration {
 // Kind returns kind's settings.
 func (s Settings) Kind(kind string) KindSettings { return s.Kinds[kind] }
 
+// Channel returns the effective update channel. Codex has a single release feed.
+func (s Settings) Channel(kind string) string {
+	if kind != "claude" {
+		return ""
+	}
+	if ch := s.Kind(kind).Channel; ch != "" {
+		return ch
+	}
+	return DefaultClaudeChannel
+}
+
 // Setting keys accepted by Set/Get, besides harnesses.<kind>.{bin,channel}.
 const (
-	KeyUpdate          = "harnesses.update"
-	KeyInterval        = "harnesses.check_interval"
-	KeyRestartSessions = "harnesses.restart_sessions"
+	KeyClaudeChannel     = "harnesses.claude.channel"
+	DefaultClaudeChannel = "stable"
+	KeyUpdate            = "harnesses.update"
+	KeyInterval          = "harnesses.check_interval"
+	KeyRestartSessions   = "harnesses.restart_sessions"
 )
 
 // topFields maps the top-level keys to their JSON field names.
@@ -173,13 +186,20 @@ var topFields = map[string]string{
 func SettingKeys() []string {
 	keys := []string{KeyUpdate, KeyInterval, KeyRestartSessions}
 	for _, k := range Kinds {
-		keys = append(keys, section+"."+k+".bin", section+"."+k+".channel")
+		keys = append(keys, section+"."+k+".bin")
+		if k == "claude" {
+			keys = append(keys, KeyClaudeChannel)
+		}
 	}
 	return keys
 }
 
 // IsSettingKey reports whether key is a harnesses.* setting.
 func IsSettingKey(key string) bool {
+	// Allow clearing the previously advertised Codex key.
+	if key == "harnesses.codex.channel" {
+		return true
+	}
 	for _, k := range SettingKeys() {
 		if k == key {
 			return true
@@ -216,6 +236,14 @@ func Get(key string) (string, error) {
 // Set saves (value != "") or clears (value == "") a setting, validating it.
 func Set(key, value string) error {
 	switch key {
+	case KeyClaudeChannel:
+		if value != "" && value != DefaultClaudeChannel && value != "latest" {
+			return fmt.Errorf("%s must be stable or latest", key)
+		}
+	case "harnesses.codex.channel":
+		if value != "" {
+			return fmt.Errorf("codex does not support release channels")
+		}
 	case KeyUpdate:
 		if value != "" && value != UpdateOff && value != UpdateNotify && value != UpdateAuto {
 			return fmt.Errorf("%s must be off, notify or auto", key)

@@ -7,6 +7,7 @@ import (
 	"amux/internal/buildinfo"
 	"amux/internal/core"
 	"amux/internal/daemon"
+	"amux/internal/harnessbin"
 )
 
 // versionReport separates "no daemon" from "a daemon too old to answer the
@@ -140,6 +141,15 @@ func cmdVersion() error {
 	lines, _ := versionLines(r, false)
 	for _, line := range lines {
 		fmt.Println(line)
+	}
+	m := harnessManager()
+	settings, _ := harnessbin.LoadSettings()
+	for _, k := range harnessbin.Kinds {
+		detail := orElse(m.Current(k), "not installed")
+		if label := cachedChannel(settings, k, m.LoadState(k)); label != "" {
+			detail += ", channel " + label
+		}
+		fmt.Printf("%-9s managed %s\n", k, detail)
 	}
 	if line, _ := updateStatusLine(r); line != "" {
 		fmt.Printf("%-9s %s\n", "update", line)

@@ -106,7 +106,7 @@ type ClaudeSource struct {
 	Platform string // override for tests; "" ⇒ detected
 }
 
-func (*ClaudeSource) DefaultChannel() string { return "stable" }
+func (*ClaudeSource) DefaultChannel() string { return DefaultClaudeChannel }
 
 func (s *ClaudeSource) Latest(ctx context.Context, channel string) (string, error) {
 	if channel != "stable" && channel != "latest" {

@@ -385,7 +385,7 @@ func configSpec() *cmdSpec {
                                         input; off = answer in the pane)
   harnesses.update off|notify|auto      daemon update check for managed harnesses
   harnesses.check_interval <dur>        how often that check runs (24h; minimum 1h)
-  harnesses.<claude|codex>.channel <c>  release channel to follow (claude: stable|latest)
+  harnesses.claude.channel stable|latest  Claude Code release channel (default stable)
   harnesses.<claude|codex>.bin <path>   explicit harness binary (beats the managed install)
   claude.auth, codex.auth               retired: every workload follows central auth
                                         (get and unset only)
@@ -417,22 +417,26 @@ update/pin/rollback swap atomically. New sessions get the current version;
 running sessions are restarted onto it when idle between turns, resuming their
 conversations (harnesses.restart_sessions off keeps them on their version).
 
+Use amux harness update claude --channel latest to switch channels.
+Both install and update save --channel for future automatic updates.
+A positional version or channel on install applies once. Codex has no channels.
+
 Binary resolution: AMUX_<KIND>_BIN, then config harnesses.<kind>.bin, then the
 amux-managed install, then your own install on PATH. Settings (amux config):
   harnesses.update off|notify|auto   daemon-scheduled adoption + updates (default auto;
                                      AMUX_NO_HARNESS_AUTO_UPDATE=1 turns it off)
   harnesses.restart_sessions on|off  restart idle running sessions onto a new version (default on)
   harnesses.check_interval <dur>     how often it runs (default 24h, min 1h)
-  harnesses.<kind>.channel <ch>      release channel to follow (claude: stable|latest)
+  harnesses.claude.channel stable|latest  Claude Code release channel (default stable)
   harnesses.<kind>.bin <path>        explicit binary override
 amux disables the harnesses' own self-updaters in sessions it launches.`,
 		Sub: []*cmdSpec{
 			{Name: "ls", Aliases: []string{"list"}, FlagSet: true, Summary: "which binary each harness launches, installed versions, updates (the default)",
 				Flags: []flagSpec{{Name: "json", Usage: "print JSON"}}},
-			{Name: "install", Args: "<kind> [<version>|stable|latest] [--no-activate]", FlagSet: true, Summary: "download and activate a version",
-				Flags:    []flagSpec{{Name: "no-activate", Usage: "install without making it current"}},
+			{Name: "install", Args: "<kind> [<version>|stable|latest] [--channel <ch>] [--no-activate]", FlagSet: true, Summary: "download and activate a version",
+				Flags:    []flagSpec{{Name: "channel", Arg: "<ch>", Usage: "save stable or latest for Claude instead of a positional release"}, {Name: "no-activate", Usage: "install without making it current"}},
 				Examples: []string{"amux harness install claude", "amux harness install codex 0.157.1"}},
-			{Name: "update", Aliases: []string{"upgrade"}, Args: "[<kind>...]", Summary: "install and activate the newest release (skips pinned harnesses)"},
+			{Name: "update", Aliases: []string{"upgrade"}, Args: "[<kind>...] [--channel <ch>]", FlagSet: true, Flags: []flagSpec{{Name: "channel", Arg: "<ch>", Usage: "save stable or latest for Claude and future updates"}}, Summary: "install and activate the newest release (skips pinned harnesses)"},
 			{Name: "pin", Args: "<kind> [<version>]", Summary: "activate and freeze a version (default: the current one)"},
 			{Name: "unpin", Args: "<kind>", Summary: "allow updates again"},
 			{Name: "rollback", Args: "<kind>", Summary: "re-activate the previously active version"},

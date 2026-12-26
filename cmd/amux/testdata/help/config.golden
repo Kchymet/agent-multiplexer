@@ -16,7 +16,7 @@ Settings:
                                         input; off = answer in the pane)
   harnesses.update off|notify|auto      daemon update check for managed harnesses
   harnesses.check_interval <dur>        how often that check runs (24h; minimum 1h)
-  harnesses.<claude|codex>.channel <c>  release channel to follow (claude: stable|latest)
+  harnesses.claude.channel stable|latest  Claude Code release channel (default stable)
   harnesses.<claude|codex>.bin <path>   explicit harness binary (beats the managed install)
   claude.auth, codex.auth               retired: every workload follows central auth
                                         (get and unset only)
