@@ -744,11 +744,16 @@ func configBinds(tab int, s store.Session, home string) [][]string {
 		// rest of $HOME. Frameworks/plugins are sourced from these or from system
 		// dirs already bound read-only (e.g. /home/linuxbrew).
 		var binds [][]string
-		for _, p := range []string{
-			".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout",
+		files := []string{
 			".oh-my-zsh", ".p10k.zsh", ".zsh", ".config/zsh", ".fzf.zsh", ".fzf",
-			".bashrc", ".bash_profile", ".bash_login", ".profile", ".bash_aliases", ".inputrc",
-		} {
+			".bash_aliases", ".inputrc",
+		}
+		// Seatbelt handles startup files separately, with literal-only grants.
+		if isolationPlatform != "darwin" {
+			files = append(files, ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout",
+				".bashrc", ".bash_profile", ".bash_login", ".profile")
+		}
+		for _, p := range files {
 			binds = append(binds, []string{"--ro-bind-try", j(home, p), j(home, p)})
 		}
 		return append(binds, gitBinds(home)...)

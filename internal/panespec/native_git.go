@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"amux/internal/hostprep"
 )
 
 // appleGitShim is the Command Line Tools stub macOS installs as git. It does
@@ -60,7 +62,14 @@ func nativeGitTarget() string {
 // binary behind Apple's shim, or removes a stale alias when none applies.
 func publishNativeGit(parent string) error {
 	if target := nativeGitTarget(); target != "" {
-		return publishNativeAlias(parent, "git", target)
+		// Apple's relocatable Git computes its runtime prefix from argv[0].
+		// A symlink here can lose git-remote-https and the init templates.
+		root, err := hostprep.OpenSession(parent)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		return root.AtomicWrite("git", []byte("#!/bin/sh\nexec "+shellLiteral(target)+" \"$@\"\n"), 0500)
 	}
 	if err := os.Remove(filepath.Join(parent, "git")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

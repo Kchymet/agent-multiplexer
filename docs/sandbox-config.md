@@ -237,9 +237,32 @@ terminal. `gh auth status` in a session checks only the selected active account.
 
 Use bare `gh` on the session's `PATH`: directly invoking the native binary by its
 absolute path bypasses the launcher and cannot read macOS Keychain credentials.
+It can still read plaintext tokens stored in the read-only `GH_CONFIG_DIR`.
+The broker's active-account checks apply only to requests through the launcher.
 Restart existing agent panes and reopen terminal/editor tabs after installing the
 broker update so they receive its protected helpers, policy and Git configuration.
 Linux/WSL2 retain their existing read-only GitHub configuration sharing.
+
+### macOS shell startup
+
+Claude and Codex panes put the session tools first again after macOS
+`path_helper` and user startup files change `PATH`. Agent shells get read-only
+access to the individual zsh and Bash startup files, including regular files
+reached through symlinks. This makes their contents visible to the agent.
+Keep secrets out of those files. Plugin trees and other files sourced by
+these scripts need their own existing read grants.
+
+amux forwards zsh startup to the host's `ZDOTDIR` (defaulting to `HOME`) and
+noninteractive Bash startup to the host's `BASH_ENV`, using absolute paths or
+paths beginning with `~/`, `$HOME/` or `${HOME}/`. It does not evaluate arbitrary
+shell expressions in those settings.
+
+For interactive Bash use `bash` on PATH or the pane's Bash `$SHELL`.
+Interactive Bash ignores `BASH_ENV`, so an explicit nested `/bin/bash -i`
+bypasses the launcher. Interactive logins run `/etc/profile` and the first
+readable user login profile via `--rcfile`. This preserves `HOME` throughout
+startup but leaves `shopt login_shell` off and skips automatic logout scripts.
+Noninteractive `/bin/bash -lc` uses native login processing.
 
 ### macOS certificate trust and restarting a session
 
