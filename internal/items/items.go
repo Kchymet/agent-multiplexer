@@ -145,11 +145,12 @@ type Item struct {
 	Recipient string `json:"recipient"`
 	// Raised counts how many times the source raised it (de-duplicated
 	// re-raises refresh the item and increment this).
-	Raised  int     `json:"raised"`
-	Created int64   `json:"created"`
-	Updated int64   `json:"updated"`
-	Closed  int64   `json:"closed,omitempty"`
-	History []Event `json:"history,omitempty"`
+	Revision int     `json:"revision,omitempty"` // distinguishes reopened decisions
+	Raised   int     `json:"raised"`
+	Created  int64   `json:"created"`
+	Updated  int64   `json:"updated"`
+	Closed   int64   `json:"closed,omitempty"`
+	History  []Event `json:"history,omitempty"`
 	// Unnotified is true while the current recipient has not yet been woken
 	// for the item's latest change.
 	Unnotified bool `json:"unnotified,omitempty"`

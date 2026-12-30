@@ -11,6 +11,7 @@ import (
 
 	"amux/internal/core"
 	"amux/internal/items"
+	"amux/internal/queue"
 )
 
 func wgScope(ids ...string) ResourceScope {
@@ -488,5 +489,27 @@ func TestAuditAdminOp(t *testing.T) {
 	recs, _ := a.AuditRecords("cl-a", 1)
 	if len(recs) != 1 || len(recs[0].Text) > MaxAuditTextBytes+len("…") {
 		t.Errorf("capped text = %d bytes", len(recs[0].Text))
+	}
+}
+
+func TestScopedDeliveries(t *testing.T) {
+	q := newQueueFake()
+	q.overview.Deliveries = []queue.Delivery{
+		{ID: "q-aaaaaaaaaa", Session: "a1", Workgroup: "wg1", State: "failed", Answer: "hidden"},
+		{ID: "q-2222222222", Session: "c1", Workgroup: "wg3", State: "failed"},
+		{ID: "q-3333333333", Session: ConsoleID, Workgroup: "wg1", State: "failed"},
+		{ID: "q-4444444444", Session: "a1", Workgroup: "wg3", State: "failed"},
+	}
+	a := openTestAuthority(t, t.TempDir(), Lifetimes{}, nil)
+	s := newTestServer(t, a, q)
+	wg := enroll(t, a, []string{PermRead, PermSteer}, wgScope("wg1"))
+	w := do(s, "GET", PathQueue, wg.AccessToken, "")
+	v := decodeT[QueueResponse](t, w)
+	if len(v.Deliveries) != 1 || v.Deliveries[0].EntryID != "q-aaaaaaaaaa" || strings.Contains(w.Body.String(), "hidden") {
+		t.Fatal(w.Body)
+	}
+	w = do(s, "POST", PathQueue+"/q-aaaaaaaaaa/answer", wg.AccessToken, answer(QueueAnswerRequest{IdemKey: "again", Answer: "text"}))
+	if w.Code != 409 || apiCode(t, w) != CodeAnswered {
+		t.Fatal(w.Code, w.Body)
 	}
 }

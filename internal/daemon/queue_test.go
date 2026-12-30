@@ -50,7 +50,14 @@ func TestClaudeOpenQuestionsIn(t *testing.T) {
 func fakeQueueDaemon(t *testing.T, rows []core.Session, perms map[string][]queuePermission, qs map[string][]openQuestion,
 	goals map[string]claudegoal.State, inbox []items.Item) *Daemon {
 	t.Helper()
-	d := &Daemon{}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	db, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Daemon{answers: db, answerWake: make(chan struct{}, 1)}
+	t.Cleanup(func() { d.answers.Close() })
 	d.queueSourcesFn = func() queueSources {
 		return queueSources{
 			rows: func() []core.Session { return rows },
@@ -359,4 +366,13 @@ func TestHostAcknowledgedResolver(t *testing.T) {
 			t.Errorf("HostAcknowledged(%q) = %v, %v; want %v", id, got, err, want)
 		}
 	}
+}
+
+func processHead(t *testing.T, d *Daemon) {
+	t.Helper()
+	heads, err := d.answers.AnswerHeads(time.Now().UnixMilli())
+	if err != nil || len(heads) != 1 {
+		t.Fatalf("heads %v err %v", heads, err)
+	}
+	d.processAnswer(context.Background(), heads[0])
 }

@@ -44,6 +44,9 @@ type questionSeen struct {
 func (w *questionWatch) noteOutcome(id, outcome string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if _, seen := w.open[id]; !seen {
+		return
+	}
 	if w.outcomes == nil {
 		w.outcomes = map[string]string{}
 	}
@@ -72,6 +75,13 @@ func (d *Daemon) watchQuestions() {
 // questionPass is one diff of the open question entries.
 func (d *Daemon) questionPass(src queueSources) {
 	entries, _, rows, _ := d.deriveQueue(src)
+	visible := entries[:0]
+	for _, e := range entries {
+		if !d.answerRecorded(e.ID) {
+			visible = append(visible, e)
+		}
+	}
+	entries = visible
 	structured := map[string]bool{}
 	for _, r := range rows {
 		structured[r.ID] = r.ControlMode == harnessproto.ControlModeStructured

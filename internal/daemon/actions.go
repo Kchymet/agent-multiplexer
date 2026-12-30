@@ -54,6 +54,11 @@ func (d *Daemon) handleAction(ctx context.Context, a core.Action) core.Result {
 		// Items touch only the item store, under the acting session's lock.
 		return d.handleItemAction(ctx, a)
 	}
+	// Direct session actions and cloud approvals can arrive independently
+	// of the queue endpoint. Bind them to the same exact permission identity.
+	if d.answers != nil && a.Action == core.ActionSteer && a.Fields[core.SteerVerb] == core.SteerPermission {
+		return d.acceptPermission(ctx, a)
+	}
 	if a.Action == core.ActionSteer && a.Fields[core.SteerVerb] == core.SteerAnswer && !effectAdmissionHeld(ctx) {
 		// A relayed VerbAnswer is a queue answer bound to the steered session
 		// (access already confined it to the host: allowSteer admits no

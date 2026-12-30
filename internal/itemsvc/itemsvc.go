@@ -299,6 +299,9 @@ func (s *Service) Transition(ctx context.Context, actorID, itemID, verb, note st
 			if !items.CanTransition(it.State, state) {
 				return invalid("item %s is %s; cannot %s it", it.ID, it.State, verb)
 			}
+			if state == items.StateOpen && !it.Active() {
+				it.Revision++
+			}
 			it.State = state
 			it.Updated = now
 			if items.Active(state) {

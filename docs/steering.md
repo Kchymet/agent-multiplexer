@@ -154,3 +154,30 @@ regression tests are `TestPaneFixtures`, `TestTypedDeliveryAgainstPaneFixtures`,
 - Add pane fixtures for the cases in rule 9, and a regression test for the bug
   you fixed.
 - Update this file.
+
+## Saved inbox answers
+
+Inbox acceptance commits to SQLite before the caller sees success. The
+daemon schedules the first unfinished record per destination, with at most
+eight destinations active. A delayed retry blocks later answers for that
+agent. Retry delays double from one second through 64 seconds. Restarting
+the daemon reloads the same rows and deadlines.
+
+A worker commits a fence before a possible side effect, including a hook
+result, JSON-RPC write, permission key, selector dismissal or typed text.
+A busy session or a composer refusal before any input can safely retry.
+Inbox delivery bypasses the separate queued-steer mechanism. Once an input
+may have been written, an error or interrupted attempt becomes a failed
+delivery with instructions to check before resending. A terminal has no
+transactional receipt. This prevents duplicate submission at the cost of
+occasionally requiring human confirmation after a crash.
+
+The destination session and workgroup must still match their stored incarnations. Runtime-specific
+requests also require the original generation. Claude holds must match the
+tool call and deadline. A goal can survive replacement of its runtime only
+while the same ask is open. A decision belongs to its durable destination.
+The worker never starts a new agent to consume a stale prompt.
+
+A delivered answer has reached the selected channel (the local Claude hook
+result, Codex response, accepted turn start or pane input queue). The
+agent may still be working through earlier input. See [inbox recovery](items.md#answer-delivery).

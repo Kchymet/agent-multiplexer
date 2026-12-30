@@ -1298,7 +1298,7 @@ allowlist per kind:
 | `question` | steer | `answer` (free text) **or** `choice` (option labels). `choice` applies only to an entry with exactly one question, and takes several labels only when that question is `multi_select`. Answer a multi-question entry with formatted text. `runtime_generation` is accepted and ignored |
 | `permission` | approve | `decision` (`allow` · `deny`) and `runtime_generation` (the entry's) |
 | `goal_input` | steer | `answer` |
-| `decision_needed` | steer | `answer` (recorded on the item and delivered to its source) |
+| `decision_needed` | steer | `answer` (recorded on the item and queued for its coordinator or source) |
 
 **Checks, in order:**
 1. The credential and the kind's permission, read from the id prefix. A
@@ -1315,6 +1315,28 @@ allowlist per kind:
 
 **On success** the route returns `{ok: true}`. A replayed `idem_key` returns
 the recorded result, 409s included.
+
+### Delivery status and client compatibility
+
+Success means durable acceptance. The response body and `idem_key` semantics
+are unchanged. This also applies to a session permission action. A new
+answer for an already accepted entry conflicts. The queue read and watch
+snapshot may now include a `deliveries` array, projected from the latest
+100 records through the grant's session and recorded workgroup scope.
+Each element has `entry_id`, `state` (`delivering`, `delivered` or `failed`)
+and an optional `reason`. Recovery text stays on the host. Clients can
+ignore this additive field. No new request field or version gate is needed.
+
+Harness web and harness-android should clear on acceptance and join status
+by entry ID. Show the recovery item for failure. A cloud session action
+arrives through the provider as `answer` or `permission` and gets the
+existing accepted result. A question resolution closes the card on save.
+The daemon is the broker for its own sessions, including Claude's local
+PreToolUse long poll. The provider protocol here has no outbound operation
+to answer a question held exclusively by another broker, or a separate
+cloud delivery receipt. Harness would need to define those operations,
+including stable request identity and duplicate handling, before remote
+ownership or cloud-only status can be supported.
 
 ### Triage
 

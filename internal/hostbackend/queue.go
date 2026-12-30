@@ -47,7 +47,7 @@ func queryFields(c Conn, name string, fields map[string]string, dst any) error {
 func (h HostDaemon) Queue(ctx context.Context) (queue.Overview, error) {
 	return call(ctx, h, func(c Conn) (queue.Overview, error) {
 		var o queue.Overview
-		err := queryFields(c, core.QueryQueue, nil, &o)
+		err := queryFields(c, core.QueryQueue, map[string]string{core.QueueAllField: "1"}, &o)
 		return o, err
 	})
 }

@@ -11,6 +11,7 @@ import (
 	"amux/internal/buildinfo"
 	"amux/internal/codexapp"
 	"amux/internal/core"
+	"amux/internal/queue"
 	"amux/internal/store"
 
 	"github.com/kchymet/agent-multiplexer/harnessproto"
@@ -56,6 +57,10 @@ func (d *Daemon) readModelContext(ctx context.Context, a core.Action) (any, erro
 		return d.hostItemQuery(ctx, a)
 	}
 	if a.Query == core.QueryQueue {
+		if id := a.Fields[core.QueueEntryField]; id != "" && d.answers != nil {
+			history, err := d.answers.Deliveries(id)
+			return queue.Overview{Deliveries: history}, err
+		}
 		return d.queueOverview(a.Fields), nil
 	}
 	if a.Query == core.QueryAccounts || a.Query == core.QueryAccountManage || a.Query == core.QueryAccountCeremony {

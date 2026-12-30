@@ -465,7 +465,7 @@ CREATE TABLE IF NOT EXISTS session_prs (
 `); err != nil {
 		return err
 	}
-	if _, err := q.Exec(itemsSchema); err != nil {
+	if _, err := q.Exec(itemsSchema + answersSchema); err != nil {
 		return err
 	}
 	// Idempotently add columns introduced after the initial schema, so existing

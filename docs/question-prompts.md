@@ -489,24 +489,14 @@ fetched (§5.4).
 
 ### 3.3 Conflicts: first answer wins
 
-`queueState` (`daemon/queue.go:50-91`) gains a per-entry claim:
-`open → claimed(by, at) → resolved(outcome, via, at)`.
-
-- `ActionQueueAnswer` takes the claim atomically (compare-and-set under
-  `q.mu`) **before** delivery. A second answer while claimed or resolved gets
-  409 `answered`, naming who claimed it and when. Idempotent retries with the
-  same `idem_key` replay the first result (`runQueueOp`).
-- If delivery fails before anything reached the agent (keys verification
-  failed, the hold went away), the claim is released back to `open`. The
-  answerer gets 409 `delivery_failed` with the reason, and the entry
-  reappears for everyone. A failure after submit is never retried; that
-  case is `cleared` with `via: unknown`.
-- Once amux has delivered an answer, the entry leaves every list and refuses
-  further answers (`answered`), even before the runtime records it.
-  Previously a second answer in that window was delivered again.
-- `resolved` is kept for `queueAnsweredTTL` (10 min, as today). A later
-  answer gets `answered` (with outcome); after the TTL it gets `asker_gone`.
-- The overseer still never answers (`docs/direct-console.md` §4).
+The daemon claims an open entry during validation and commits one answer
+per entry ID. A second answer gets `answered`. Direct retries with the same
+idempotency key replay their original result. The entry leaves the queue
+at commit. A failed or uncertain delivery raises a recovery item instead of
+reopening the question. See [answer delivery](items.md#answer-delivery) and
+[the direct contract](direct-access.md#delivery-status-and-client-compatibility).
+This supersedes synchronous delivery errors in the original design below.
+The overseer still never answers.
 
 ### 3.4 Detecting resolution everywhere
 
@@ -1121,7 +1111,7 @@ Members pin to these.
     reconnecting clients see it.
   - `question_resolved {request_id, runtime_generation, outcome, via}` when
     it goes:
-    - `via: amux` with `answered` or `cancelled` when amux delivered it. A
+    - `via: amux` with `answered` or `cancelled` when amux saved the answer. A
       legacy typed reply (Esc + prompt) is `cancelled`, since the selector
       was declined.
     - Otherwise `outcome: cleared, via: unknown`: answered or dismissed in
@@ -1146,11 +1136,11 @@ Members pin to these.
     agent pane releases that session's held questions.
   - **CLI.** `amux inbox questions|show|answer|cancel|release` (§5.4);
     `amux question ...` is only a hidden legacy rewrite onto them.
-    Refusals exit 3 (`answered`), 4 (gone), 5 (`delivery_failed` /
+    Refusals exit 3 (`answered`), 4 (gone), 5 (older daemons returning `delivery_failed` /
     `answer_in_pane`) or 6 (`needs_newer_client`).
     `amux config set questions.claude_hold on|off` is the opt-out.
 - **Key fallback** (item 5): gated off. A released or unheld Claude question
-  is `delivery: pane`; a v2 answer gets `answer_in_pane`, and a legacy answer
+  is `delivery: pane`; a saved v2 answer raises a recovery item, and a legacy answer
   keeps the #316 typed reply. The sandbox could not run Claude or Codex to
   capture dialogs; the needed captures are listed in it-cc447d56.
 - **CLI under amux inbox** (no wire change): after #350 the question verbs

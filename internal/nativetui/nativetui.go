@@ -327,6 +327,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// An action result for a create action carries the new session's id; queue
 		// it for auto-attach so creating an agent immediately opens (and starts) it.
 		if r := msg.f.Result; r != nil {
+			if m.qp.open && r.OK {
+				cmds = append(cmds, m.refreshQueue())
+			}
 			switch {
 			case r.Error != "":
 				m.status = "action failed: " + r.Error

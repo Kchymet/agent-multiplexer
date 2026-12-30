@@ -62,7 +62,7 @@ func inboxFormAnswer(id string, args []string) error {
 	if err != nil {
 		return err
 	}
-	return sendQuestionAnswer(e.ID, a, "answered "+e.ID)
+	return sendQuestionAnswer(e.ID, a, "answer saved "+e.ID)
 }
 
 // inboxCancel dismisses a question to the agent, optionally with a reply
@@ -117,6 +117,13 @@ func findQuestion(id string) (queue.Entry, error) {
 	for _, e := range qs {
 		if e.ID == id {
 			return e, nil
+		}
+	}
+	if !sessionContextRestricted() {
+		if _, ok, err := deliveryByID(id); err != nil {
+			return queue.Entry{}, err
+		} else if ok {
+			return queue.Entry{}, &codedError{msg: "already answered " + id, code: exitAnswered}
 		}
 	}
 	return queue.Entry{}, &codedError{msg: fmt.Sprintf("no open question %s (`amux inbox questions` shows what is open)", id), code: exitAskerGone}

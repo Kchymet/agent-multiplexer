@@ -90,10 +90,21 @@ func cmdQueue(args []string) error {
 		if err != nil {
 			return err
 		}
-		return queueHostAction(core.Action{Action: core.ActionQueueAnswer, Fields: fields}, "answered "+args[0])
+		return questionHostResult(core.Action{Action: core.ActionQueueAnswer, Fields: fields}, "answer saved "+args[0])
 	case "questions":
 		return questionList(args, os.Stdout)
 	case "show":
+		if len(args) > 0 && !isItemID(args[0]) && !sessionContextRestricted() {
+			if v, found, err := deliveryByID(args[0]); err != nil {
+				return err
+			} else if found {
+				if len(args) > 1 && (args[1] == "--json" || args[1] == "-j") {
+					return json.NewEncoder(os.Stdout).Encode(v)
+				}
+				renderDelivery(os.Stdout, v)
+				return nil
+			}
+		}
 		if len(args) >= 1 && isItemID(args[0]) {
 			return inboxItemShow(args, os.Stdout)
 		}
@@ -212,6 +223,12 @@ func renderQueue(w io.Writer, o queue.Overview) {
 		fmt.Fprintf(w, " (%s)", strings.Join(parts, ", "))
 	}
 	fmt.Fprintln(w)
+	if len(o.Deliveries) > 0 {
+		fmt.Fprintln(w, "\nRecent answers")
+		for _, v := range o.Deliveries {
+			renderDelivery(w, v)
+		}
+	}
 	if len(o.Entries) == 0 {
 		fmt.Fprintln(w, "\nno pending questions")
 	} else {
@@ -314,4 +331,31 @@ func oneLine(s string, n int) string {
 		return string(r[:n]) + "…"
 	}
 	return s
+}
+
+func deliveryByID(id string) (queue.Delivery, bool, error) {
+	var o queue.Overview
+	c, err := dial()
+	if err != nil {
+		return queue.Delivery{}, false, err
+	}
+	defer c.Close()
+	raw, err := c.QueryFields(core.QueryQueue, map[string]string{core.QueueEntryField: id})
+	if err == nil {
+		err = json.Unmarshal(raw, &o)
+	}
+	if err != nil || len(o.Deliveries) == 0 {
+		return queue.Delivery{}, false, err
+	}
+	return o.Deliveries[0], true, nil
+}
+
+func renderDelivery(w io.Writer, v queue.Delivery) {
+	fmt.Fprintf(w, "  %s [%s] %s\n", v.ID, v.State, flatLine(v.Title))
+	if v.Reason != "" {
+		fmt.Fprintln(w, "    "+flatLine(v.Reason))
+	}
+	if v.Answer != "" {
+		fmt.Fprintf(w, "    Saved answer %q\n", v.Answer)
+	}
 }
