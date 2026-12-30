@@ -90,11 +90,17 @@ func platformLaunchEnv(spec LaunchSpec) []string {
 	if isolationPlatform != "darwin" {
 		return nil
 	}
+	tools := filepath.Dir(core.SessionBinPath(spec.Session.ID))
 	env := []string{
 		core.SessionAccessEnv + "=" + spec.Access.CredentialHostDir,
-		"PATH=" + launchenv.PathWithTool(filepath.Dir(core.SessionBinPath(spec.Session.ID)), envcompat.Getenv("PATH")),
+		"PATH=" + launchenv.PathWithTool(tools, envcompat.Getenv("PATH")),
+		"ZDOTDIR=" + tools,
+		"BASH_ENV=" + filepath.Join(tools, "bash_env"),
 		"TMPDIR=" + nativeTempDir(spec.Session),
 		"CLAUDE_CODE_TMPDIR=" + nativeTempDir(spec.Session),
+	}
+	if filepath.Base(shellBin()) == "bash" {
+		env = append(env, "SHELL="+filepath.Join(tools, "bash"))
 	}
 	// Native certificate enumeration needs general Keychain IPC, which remains
 	// denied. Codex's HTTPS and WebSocket clients support a PEM trust bundle.
@@ -110,7 +116,7 @@ func platformLaunchEnv(spec LaunchSpec) []string {
 			env = append(env, key+"="+path)
 		}
 	}
-	return envcompat.Merge(env, nativeGitHubEnv(filepath.Dir(core.SessionBinPath(spec.Session.ID))))
+	return envcompat.Merge(env, nativeGitHubEnv(tools))
 }
 
 // CodexSandboxForLaunch is passed only alongside a successfully constructed
@@ -153,7 +159,7 @@ func seatbeltHarnessArgv(s store.Session, tab int, argv []string) []string {
 // publishNativeTool copies the running executable into daemon-owned storage.
 // No writable session path or user-installed sibling becomes a tool grant.
 // Atomic replacement permits a daemon upgrade while earlier panes are alive.
-func publishNativeTool(s store.Session) (string, error) {
+func publishNativeTool(s store.Session, gitTarget string) (string, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -201,7 +207,7 @@ func publishNativeTool(s store.Session) (string, error) {
 	if err := publishNativeGitHub(parent); err != nil {
 		return "", err
 	}
-	if err := publishNativeGit(parent); err != nil {
+	if err := publishNativeGit(parent, gitTarget); err != nil {
 		return "", err
 	}
 	return dest, nil
@@ -234,6 +240,11 @@ func (p *seatbeltPolicy) grantExcluding(path string, writable, optional bool, ex
 	if info.IsDir() {
 		filter = "subpath"
 	}
+	p.grantResolved(path, real, filter, writable, excluded)
+	return nil
+}
+
+func (p *seatbeltPolicy) grantResolved(path, real, filter string, writable bool, excluded []string) {
 	ops := "file-read*"
 	if writable {
 		ops += " file-write*"
@@ -258,7 +269,6 @@ func (p *seatbeltPolicy) grantExcluding(path string, writable, optional bool, ex
 			}
 		}
 	}
-	return nil
 }
 
 func (p *seatbeltPolicy) sockets(path string) {
@@ -268,7 +278,8 @@ func (p *seatbeltPolicy) sockets(path string) {
 }
 
 func scopeSeatbelt(dir string, tab int, s store.Session, grant access.SessionAccess, objects []git.GitObjectMount, argv []string, home string) ([]string, error) {
-	tool, err := publishNativeTool(s)
+	gitTarget := nativeGitTarget()
+	tool, err := publishNativeTool(s, gitTarget)
 	if err != nil {
 		return nil, fmt.Errorf("prepare native amux tool: %w", err)
 	}
@@ -289,6 +300,20 @@ func scopeSeatbelt(dir string, tab int, s store.Session, grant access.SessionAcc
 	}
 	var policy seatbeltPolicy
 	policy.WriteString(seatbeltBase)
+	if gitTarget != "" {
+		// Also support a user-installed Git outside the system roots.
+		policy.grantResolved(gitTarget, gitTarget, "literal", false, []string{core.DataDir(), core.StateDir()})
+	}
+	bash := "/bin/bash"
+	if shell := shellBin(); filepath.Base(shell) == "bash" && filepath.IsAbs(shell) {
+		bash = shell
+	}
+	if err := publishShellStartup(filepath.Dir(tool), bash, home, tab, &policy); err != nil {
+		return nil, fmt.Errorf("prepare native shell startup: %w", err)
+	}
+	if len(argv) > 0 && argv[0] == bash {
+		argv = append([]string{filepath.Join(filepath.Dir(tool), "bash")}, argv[1:]...)
+	}
 	if tab == TabAgent && agent.Canonical(s.Agent) == "codex" {
 		if err := policy.codexSockets(s); err != nil {
 			return nil, fmt.Errorf("prepare native Codex sockets: %w", err)

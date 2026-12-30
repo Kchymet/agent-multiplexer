@@ -237,9 +237,44 @@ terminal. `gh auth status` in a session checks only the selected active account.
 
 Use bare `gh` on the session's `PATH`: directly invoking the native binary by its
 absolute path bypasses the launcher and cannot read macOS Keychain credentials.
+It can still read plaintext tokens stored in the read-only `GH_CONFIG_DIR`.
+The broker's active-account checks apply only to requests through the launcher.
 Restart existing agent panes and reopen terminal/editor tabs after installing the
 broker update so they receive its protected helpers, policy and Git configuration.
 Linux/WSL2 retain their existing read-only GitHub configuration sharing.
+
+### macOS shell startup
+
+Claude and Codex panes put the session tools first again after macOS
+`path_helper` and user startup files change `PATH`. Agent shells get read-only
+access to the individual zsh and Bash startup files, including regular files
+reached through symlinks. This makes their contents visible to the agent.
+Keep secrets out of those files. Plugin trees and other files sourced by
+these scripts need their own existing read grants.
+
+amux forwards zsh startup to the host's `ZDOTDIR` (defaulting to `HOME`) and
+noninteractive Bash startup to the host's `BASH_ENV`, using absolute paths or
+paths beginning with `~/`, `$HOME/` or `${HOME}/`. It does not evaluate arbitrary
+shell expressions in those settings. Changes to `ZDOTDIR` in startup files
+are honored for later stages, including the common switch from `~/.zshenv`
+to `~/.config/zsh`. Other dynamically chosen directories must already be readable.
+
+Use `bash` on PATH or the pane's Bash `$SHELL`. The launcher keeps native
+login processing and `HOME`. For interactive or login `-c` calls it adds
+one startup line to the command string to restore PATH and the protected
+`BASH_ENV` hook. The original command follows on the next line with its
+own positional arguments. For interactive logins without `-c`, restoration
+runs at the first prompt unless the profile replaces `PROMPT_COMMAND`.
+
+Explicit nested `/bin/bash` calls bypass the launcher. `/bin/bash -lc` still
+uses the hook unless a profile replaces or clears `BASH_ENV`. Interactive
+Bash ignores `BASH_ENV` entirely. Restart existing panes to pick up the new
+startup files and read permissions.
+
+Startup error handling is tested against Apple's Bash 3.2. With another
+Bash version selected, amux sources the user file unconditionally so
+`set -e` still stops on a failed command. An explicit nonzero `return`
+with `set -e` may also stop startup on those versions.
 
 ### macOS certificate trust and restarting a session
 
