@@ -271,6 +271,11 @@ uses the hook unless a profile replaces or clears `BASH_ENV`. Interactive
 Bash ignores `BASH_ENV` entirely. Restart existing panes to pick up the new
 startup files and read permissions.
 
+Startup error handling is tested against Apple's Bash 3.2. With another
+Bash version selected, amux sources the user file unconditionally so
+`set -e` still stops on a failed command. An explicit nonzero `return`
+with `set -e` may also stop startup on those versions.
+
 ### macOS certificate trust and restarting a session
 
 The native sandbox blocks general Keychain IPC, which can prevent Codex from

@@ -292,3 +292,40 @@ func TestNativeGitOutsideSystemPath(t *testing.T) {
 		t.Fatalf("selected Git: %q %v", out, err)
 	}
 }
+
+func TestNativeBashEnvErrexit(t *testing.T) {
+	// Use the same home at publication and execution. The outer daemon's
+	// own tools directory (possibly including TMPDIR) is never forwarded.
+	home, tools := t.TempDir(), t.TempDir()
+	user := filepath.Join(home, "userenv")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", filepath.Join(home, "state"))
+	t.Setenv("BASH_ENV", user)
+	t.Setenv("ZDOTDIR", "")
+	if err := publishShellStartup(tools, "/bin/bash", home, TabAgent, &seatbeltPolicy{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		body   string
+		status int
+		output string
+	}{
+		{"set -e; return 7", 0, "startup:command"},
+		{"set -e; false", 1, "startup:"},
+		{"trap 'printf err' ERR; set -e; false; echo continued", 1, "startup:err"},
+	} {
+		if err := os.WriteFile(user, []byte("printf startup:; "+tc.body+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, flags := range []string{"-c", "-lc"} {
+			for _, env := range []string{user, filepath.Join(tools, "bash_env")} {
+				cmd := exec.Command("/bin/bash", flags, "printf command")
+				cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "BASH_ENV=" + env}
+				out, err := cmd.CombinedOutput()
+				if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.status || string(out) != tc.output {
+					t.Errorf("%q %s %s: %v, output=%q, want exit %d and %q", tc.body, flags, filepath.Base(env), err, out, tc.status, tc.output)
+				}
+			}
+		}
+	}
+}

@@ -81,8 +81,14 @@ export BASH_ENV=%[1]s
 
 const bashForward = `BASH_ENV=${_amux_user_bash_env-%[1]s}
 if [[ -f "$BASH_ENV" && -r "$BASH_ENV" && ! "$BASH_ENV" -ef %[2]s ]]; then
-    # Bash ignores a startup file's return status, even after set -e.
-    source "$BASH_ENV" || :
+    # Apple's Bash 3.2 ignores a startup return status, but honors
+    # errexit within source even in this conditional. Later Bash can
+    # suppress errexit throughout a conditional source, so avoid it.
+    if [[ $BASH_VERSION == 3.2.* ]]; then
+        source "$BASH_ENV" || :
+    else
+        source "$BASH_ENV"
+    fi
 fi
 `
 
