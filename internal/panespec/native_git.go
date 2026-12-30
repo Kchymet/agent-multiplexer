@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"amux/internal/core"
 	"amux/internal/hostprep"
 )
 
@@ -21,10 +22,8 @@ import (
 // caller's patience, so a pane must never run the shim.
 const appleGitShim = "/usr/bin/git"
 
-// nativeGitTarget returns the real Git binary for a pane when the host's git
-// is Apple's shim, resolved on the host where xcrun works. It returns "" when
-// the host's git is already a real binary (Homebrew, say), which the pane then
-// runs as before, or when no developer tools are installed.
+// Pin the host-selected Git even when it is already a real binary:
+// path_helper can move /usr/bin ahead of Homebrew during login.
 func nativeGitTarget() string {
 	if runtime.GOOS != "darwin" {
 		return ""
@@ -36,20 +35,20 @@ func nativeGitTarget() string {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
 	}
-	if path != appleGitShim {
-		return ""
+	target := path
+	if path == appleGitShim {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "/usr/bin/xcrun", "--find", "git").Output()
+		if err != nil {
+			return ""
+		}
+		target = strings.TrimSpace(string(out))
+		if resolved, err := filepath.EvalSymlinks(target); err == nil {
+			target = resolved
+		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "/usr/bin/xcrun", "--find", "git").Output()
-	if err != nil {
-		return ""
-	}
-	target := strings.TrimSpace(string(out))
-	if resolved, err := filepath.EvalSymlinks(target); err == nil {
-		target = resolved
-	}
-	if !filepath.IsAbs(target) || target == appleGitShim {
+	if !filepath.IsAbs(target) || target == appleGitShim || pathWithin(core.StateDir(), target) || pathWithin(core.DataDir(), target) {
 		return ""
 	}
 	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() {
@@ -58,10 +57,9 @@ func nativeGitTarget() string {
 	return target
 }
 
-// publishNativeGit points the pane's git, first on its PATH, at the real
-// binary behind Apple's shim, or removes a stale alias when none applies.
-func publishNativeGit(parent string) error {
-	if target := nativeGitTarget(); target != "" {
+// Remove a stale launcher when Git is no longer installed.
+func publishNativeGit(parent, target string) error {
+	if target != "" {
 		// Apple's relocatable Git computes its runtime prefix from argv[0].
 		// A symlink here can lose git-remote-https and the init templates.
 		root, err := hostprep.OpenSession(parent)

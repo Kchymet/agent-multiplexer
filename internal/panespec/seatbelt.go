@@ -159,7 +159,7 @@ func seatbeltHarnessArgv(s store.Session, tab int, argv []string) []string {
 // publishNativeTool copies the running executable into daemon-owned storage.
 // No writable session path or user-installed sibling becomes a tool grant.
 // Atomic replacement permits a daemon upgrade while earlier panes are alive.
-func publishNativeTool(s store.Session) (string, error) {
+func publishNativeTool(s store.Session, gitTarget string) (string, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return "", err
@@ -207,7 +207,7 @@ func publishNativeTool(s store.Session) (string, error) {
 	if err := publishNativeGitHub(parent); err != nil {
 		return "", err
 	}
-	if err := publishNativeGit(parent); err != nil {
+	if err := publishNativeGit(parent, gitTarget); err != nil {
 		return "", err
 	}
 	return dest, nil
@@ -278,7 +278,8 @@ func (p *seatbeltPolicy) sockets(path string) {
 }
 
 func scopeSeatbelt(dir string, tab int, s store.Session, grant access.SessionAccess, objects []git.GitObjectMount, argv []string, home string) ([]string, error) {
-	tool, err := publishNativeTool(s)
+	gitTarget := nativeGitTarget()
+	tool, err := publishNativeTool(s, gitTarget)
 	if err != nil {
 		return nil, fmt.Errorf("prepare native amux tool: %w", err)
 	}
@@ -299,6 +300,10 @@ func scopeSeatbelt(dir string, tab int, s store.Session, grant access.SessionAcc
 	}
 	var policy seatbeltPolicy
 	policy.WriteString(seatbeltBase)
+	if gitTarget != "" {
+		// Also support a user-installed Git outside the system roots.
+		policy.grantResolved(gitTarget, gitTarget, "literal", false, []string{core.DataDir(), core.StateDir()})
+	}
 	bash := "/bin/bash"
 	if shell := shellBin(); filepath.Base(shell) == "bash" && filepath.IsAbs(shell) {
 		bash = shell

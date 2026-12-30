@@ -25,6 +25,19 @@ func startupPath(key, home string) string {
 	if !filepath.IsAbs(path) {
 		return ""
 	}
+	// A daemon started inside a pane can inherit that session's hooks.
+	// Do not chain back to them, even via a symlink or across sessions.
+	tools := filepath.Join(core.StateDir(), "tools")
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		real = filepath.Clean(path)
+	}
+	if root, err := filepath.EvalSymlinks(tools); err == nil {
+		tools = root
+	}
+	if pathWithin(tools, real) {
+		return ""
+	}
 	return filepath.Clean(path)
 }
 
@@ -46,8 +59,16 @@ func (p *seatbeltPolicy) grantShellStartup(home, zdot, bashEnv string) {
 		}
 		p.grantResolved(path, real, "literal", false, hidden)
 	}
-	for _, name := range zshStartup {
-		grant(filepath.Join(zdot, name))
+	// ~/.zshenv commonly redirects subsequent startup to ~/.config/zsh.
+	// Never execute it on the host to discover arbitrary additional paths.
+	dirs := map[string]bool{home: true, filepath.Join(home, ".config", "zsh"): true}
+	if zdot != "" {
+		dirs[zdot] = true
+	}
+	for dir := range dirs {
+		for _, name := range zshStartup {
+			grant(filepath.Join(dir, name))
+		}
 	}
 	for _, name := range bashStartup {
 		grant(filepath.Join(home, name))

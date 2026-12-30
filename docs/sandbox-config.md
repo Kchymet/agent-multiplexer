@@ -255,14 +255,21 @@ these scripts need their own existing read grants.
 amux forwards zsh startup to the host's `ZDOTDIR` (defaulting to `HOME`) and
 noninteractive Bash startup to the host's `BASH_ENV`, using absolute paths or
 paths beginning with `~/`, `$HOME/` or `${HOME}/`. It does not evaluate arbitrary
-shell expressions in those settings.
+shell expressions in those settings. Changes to `ZDOTDIR` in startup files
+are honored for later stages, including the common switch from `~/.zshenv`
+to `~/.config/zsh`. Other dynamically chosen directories must already be readable.
 
-For interactive Bash use `bash` on PATH or the pane's Bash `$SHELL`.
-Interactive Bash ignores `BASH_ENV`, so an explicit nested `/bin/bash -i`
-bypasses the launcher. Interactive logins run `/etc/profile` and the first
-readable user login profile via `--rcfile`. This preserves `HOME` throughout
-startup but leaves `shopt login_shell` off and skips automatic logout scripts.
-Noninteractive `/bin/bash -lc` uses native login processing.
+Use `bash` on PATH or the pane's Bash `$SHELL`. The launcher keeps native
+login processing and `HOME`. For interactive or login `-c` calls it adds
+one startup line to the command string to restore PATH and the protected
+`BASH_ENV` hook. The original command follows on the next line with its
+own positional arguments. For interactive logins without `-c`, restoration
+runs at the first prompt unless the profile replaces `PROMPT_COMMAND`.
+
+Explicit nested `/bin/bash` calls bypass the launcher. `/bin/bash -lc` still
+uses the hook unless a profile replaces or clears `BASH_ENV`. Interactive
+Bash ignores `BASH_ENV` entirely. Restart existing panes to pick up the new
+startup files and read permissions.
 
 ### macOS certificate trust and restarting a session
 

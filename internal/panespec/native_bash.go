@@ -1,47 +1,40 @@
 package panespec
 
-// Interactive Bash ignores BASH_ENV, and login Bash ignores --rcfile.
-// For interactive logins replay the normal profiles in a controlled rc
-// file. Bash's login_shell flag is then off, but HOME, the command, $0
-// and positional parameters are untouched. Noninteractive logins still
-// use Bash's own profile processing followed by BASH_ENV.
-//
-// Run this launcher with bash -p so it doesn't itself source BASH_ENV.
-// Strip login switches only from options, never from the command or script.
-const bashLauncher = `original=("$@")
-login=no interactive=no
-args=()
+// Interactive Bash ignores BASH_ENV and login Bash ignores --rcfile.
+// Keep native profile selection, login_shell and logout behavior. For -c,
+// insert a fixed source line after startup, before the original command.
+// Never eval or interpolate the user's command into shell syntax. Bash keeps
+// parsing options after -c (e.g. -ic -l), including options with operands.
+// Run the launcher with -p so it doesn't itself source the user's BASH_ENV.
+const bashLauncher = `args=("$@")
+command=no login=no interactive=no
 while (( $# )); do
     case $1 in
-        --) break ;;
+        --) shift; break ;;
         --login) login=yes ;;
-        --norc|--noprofile|--rcfile|--init-file|--posix) exec "$bash" "${original[@]}" ;;
-        --*) args+=("$1") ;;
-        -[!-]*)
+        --rcfile|--init-file|-o|-O|+o|+O)
+            (( $# >= 2 )) || break
+            shift ;;
+        --*|+*) ;;
+        -?*)
+            [[ $1 == *c* ]] && command=yes
             [[ $1 == *i* ]] && interactive=yes
-            [[ $1 == *l* ]] && login=yes
-            opt=${1//l/}
-            [[ $opt == - ]] || args+=("$opt")
-            if [[ $opt == *c* ]]; then shift; break; fi ;;
+            [[ $1 == *l* ]] && login=yes ;;
         *) break ;;
     esac
     shift
 done
-if [[ $login == yes ]]; then
-    if [[ $interactive == yes || ( $# == 0 && -t 0 && -t 2 ) ]]; then
-        exec "$bash" --rcfile "$tools/bash_login" "${args[@]}" "$@"
+if [[ $command == yes ]]; then
+    if (( $# )) && [[ $interactive == yes || $login == yes ]]; then
+        args[${#args[@]}-$#]="$restore"$'\n'"$1"
     fi
-    exec "$bash" "${original[@]}"
+elif [[ $interactive == yes || ( $# == 0 && -t 0 && -t 2 ) ]]; then
+    if [[ $login == yes ]]; then
+        # Login shells without -c have no rc hook. Restore at first prompt.
+        export PROMPT_COMMAND="unset PROMPT_COMMAND; $restore${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+    else
+        exec "$bash" --rcfile "$tools/bash_rc" "${args[@]}"
+    fi
 fi
-exec "$bash" --rcfile "$tools/bash_rc" "${original[@]}"
-`
-
-const bashLogin = `if [[ -r /etc/profile ]]; then source /etc/profile; fi
-if [[ -r "$HOME/.bash_profile" ]]; then
-    source "$HOME/.bash_profile"
-elif [[ -r "$HOME/.bash_login" ]]; then
-    source "$HOME/.bash_login"
-elif [[ -r "$HOME/.profile" ]]; then
-    source "$HOME/.profile"
-fi
+exec "$bash" "${args[@]}"
 `
