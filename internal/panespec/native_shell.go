@@ -43,7 +43,7 @@ func publishShellStartup(parent, bash, home string, tab int, policy *seatbeltPol
 	hook := shellLiteral(filepath.Join(parent, "bash_env"))
 	restore := fmt.Sprintf(restoreBashEnv, hook) + restorePath + tools + "\nunset -f _amux_restore_path\n"
 	repair := "builtin source " + shellLiteral(filepath.Join(parent, "restore_path"))
-	launcher := fmt.Sprintf("#!/bin/bash -p\ntools=%s\nbash=%s\nrestore=%s\n", tools, shellLiteral(bash), shellLiteral(repair))
+	launcher := fmt.Sprintf("#!/bin/bash -p\n_amux_tools=%s\n_amux_bash=%s\n_amux_restore=%s\n", tools, shellLiteral(bash), shellLiteral(repair))
 	files := map[string]string{
 		"bash":         launcher + bashLauncher,
 		"restore_path": restore,
@@ -81,7 +81,8 @@ export BASH_ENV=%[1]s
 
 const bashForward = `BASH_ENV=${_amux_user_bash_env-%[1]s}
 if [[ -f "$BASH_ENV" && -r "$BASH_ENV" && ! "$BASH_ENV" -ef %[2]s ]]; then
-    source "$BASH_ENV"
+    # Bash ignores a startup file's return status, even after set -e.
+    source "$BASH_ENV" || :
 fi
 `
 

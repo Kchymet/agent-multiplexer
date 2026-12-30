@@ -67,6 +67,9 @@ export PATH="/user bin:/usr/bin:$PATH"
 					dir = home
 					body += "export ZDOTDIR=\"${ZDOTDIR:-$HOME/.config/zsh}\"\n"
 				}
+				if name == "bash env" {
+					body += "set -e; return 7\n"
+				}
 				if name == ".bash_profile" {
 					body = "shopt -q login_shell || exit 48\n" + body
 					body += "if [[ $- == *i* || -n ${drop_hook-} ]]; then unset BASH_ENV; fi\n"
@@ -132,12 +135,23 @@ test "$SHELL" = "$2/bash"
 bash -lc "$check" probe "$1" "B$3" "$2"
 bash -ic "$check" probe "$1" I "$2"
 bash -o pipefail -lic "$check" probe "$1" B "$2"
+bash -lico pipefail "$check" probe "$1" B "$2"
+bash -lo pipefail -ic "$check" probe "$1" B "$2"
+bash -liO extglob -c "$check" probe "$1" B "$2"
+bash -lic - "$check" probe "$1" B "$2"
+command=a login=b tools=c bash=d args=e restore=f interactive=g bash -lic '
+test "$command:$login:$tools:$bash:$args:$restore:$interactive" = a:b:c:d:e:f:g'
+if [ "$3" = N ]; then
+    bash -c 'case $- in *e*) exit 0 ;; *) exit 54 ;; esac'
+fi
 bash -ic -l "$check" probe "$1" B "$2"
 drop_hook=1 bash -lc "$check" probe "$1" B "$2"
 rc=0
 bash -ic -l -- 'shopt -q login_shell && test "$0" = "-name" && test "$1" = "a b" && exit 37' -name "a b" || rc=$?
 test "$rc" = 37
 printf '%s\n' 'shopt -q login_shell && test "${PATH%%:*}" = "$expected" && test "$seen" = B && exit 0' 'exit 52' | expected="$2" bash -il
+printf '%s\n' 'test "$ticks" = 1 || exit 53' 'test "$ticks" = 2 && exit 0' 'exit 54' |
+    PROMPT_COMMAND='ticks=$((${ticks:-0}+1))' bash -il
 bash -o pipefail -i -l -c "$check" probe "$1" B "$2"
 bash --login -ic "$check" probe "$1" B "$2"
 "$SHELL" -lic "$check" probe "$1" B "$2"
