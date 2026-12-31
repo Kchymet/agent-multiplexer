@@ -114,7 +114,7 @@ func (r *sessionRuntime) dispatch(ctx context.Context, request sessionrpc.Dispat
 			}
 			defer db.Close()
 			f := req.Fields
-			if err := db.AcceptHandoff(request.Principal.SubjectID, f["project"], f["group"], f["service"], f["revision"]); err != nil {
+			if err := db.AcceptHandoff(request.Principal.SubjectID, f["project"], f["group"], f["service"], f["action"], f["revision"]); err != nil {
 				return rpcDenied("handoff_not_current_or_not_assigned"), nil
 			}
 			return r.actionResult(ok())

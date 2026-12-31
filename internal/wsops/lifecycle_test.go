@@ -13,8 +13,8 @@ func TestLifecycleGuides(t *testing.T) {
 		t.Fatal("legacy template changed")
 	}
 	for kind, terms := range map[string][]string{
-		store.Project:  {"Curated decisions", "Complete decision log", "attribution", "reversals", "alerts AND dashboards", "artifacts", "changes"},
-		store.Operator: {"accept-handoff", "withhold", "runbooks"},
+		store.Project:  {"Lightweight one-page template", "Unified URD/spec template", "flow runner", "Curated decisions", "Complete decision log", "attribution", "reversals", "alerts AND dashboards", "artifacts", "changes"},
+		store.Operator: {"accept-handoff", "withhold", "runbooks", "flow-aligned", "DORA", "own KB", "independent review"},
 		store.Reviewer: {"SHA", "review", "policy"},
 	} {
 		guide := coordinatorGuideWithTemplate(s, lifecycleGuide(kind))
@@ -22,6 +22,9 @@ func TestLifecycleGuides(t *testing.T) {
 			if !strings.Contains(strings.ToLower(guide), strings.ToLower(term)) {
 				t.Errorf("%s missing %q", kind, term)
 			}
+		}
+		if kind == store.Project && (strings.Count(guide, "Complete decision log") != 2 || strings.Count(guide, "Curated decisions") != 2) {
+			t.Fatal("both templates must carry both decision views")
 		}
 		if strings.Contains(guide, completionSection(s)) {
 			t.Fatal("ordinary completion advice retained")

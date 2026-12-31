@@ -2,7 +2,7 @@
 
 ## Curated view
 
-[LC-002](#lc-002) is current. Use published services independently. Route proposals, PR review and handoff only to the owners of changed service boundaries. [LC-003](#lc-003) defines how to measure the resulting flow per service.
+[LC-004](#lc-004) makes flow-aligned the default and leaves design with the flow runner. [LC-002](#lc-002) governs changed boundaries. Use published services independently. Route proposals, PR review and handoff only to the owners of changed service boundaries. [LC-003](#lc-003) defines how to measure the resulting flow per service.
 
 ## Complete append-only record
 
@@ -25,3 +25,9 @@ Never rewrite or remove an entry. Append clarifications, supersessions and rever
 - **What and when** — On 2026-12-31 adopt the [local L3 join contract](lifecycle.md#service-productivity-and-local-l3-joins) for future measurement. Link to [LC-002](#lc-002), workgroup 5eaa99 and restricted coordination item `it-0d4d749d`.
 - **Why and alternatives** — Service-level DORA preserves operational accountability while showing project contributions. Avoid counting one deployment per contributing PR, attributing past service outcomes to today’s owner or summing overlapping waits.
 - **Attribution and approvers** — Coordinator relayed maintainer requirements and 5eaa99 alignment. Individual actor and additional approvers unverified. [PR and discussion](https://github.com/Kchymet/agent-multiplexer/pull/367). No telemetry implementation authorized here.
+
+### LC-004
+
+- **What and when** — On 2026-12-31 the maintainer corrected the platform assumption in the [original boundary design](https://github.com/Kchymet/agent-multiplexer/blob/d10fad217942ee7296d34162f67bf15cfce4b408/docs/lifecycle.md#team-boundaries-and-impact-routing). This supersedes that assumption and clarifies [LC-002](#lc-002). Most services are flow-aligned. Topology is a per-service registry attribute. X-as-a-service describes the default interaction with published interfaces across both topologies.
+- **Why and alternatives** — Treating every owner as a platform introduces a design veto and unnecessary projects. The person or team running the flow owns design. The owner operates, maintains, evolves and runs its service and accounts for DORA. Owners can run their own flows and update the KB by ordinary reviewed PRs. Keep independent review, changed-boundary proposal/PR approval and clean handoff. Alternatives considered were mandatory project creation for internal work and classifying infrastructure as platform before it offers a self-service product.
+- **Attribution and approvers** — Maintainer correction relayed by the coordinator, restricted inbox reference `d-s7scbt3g63`. Individual identity and additional approvers unverified. See [proposed initial classifications](lifecycle.md#proposed-service-groups-and-workgroup-map) and [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367). No owner group creation authorized.

@@ -41,8 +41,8 @@ func lifecycleFixture(t *testing.T) (*DB, []Rule, Evidence) {
 	lifeOK(t, d.Enroll("p", Project))
 	lifeOK(t, d.Enroll("o", Operator))
 	lifeOK(t, d.Enroll("other", Operator))
-	rules := []Rule{{"api", "src/*", "web", "app", "o"}, {"api", "ops/*", "deploy", "infra", "other"}}
-	e := Evidence{Artifacts: map[string]string{"api": strings.Repeat("a", 40)}, Changes: map[string]string{"api": strings.Repeat("b", 40)}, MergedDocs: "docs", Runbooks: "ops", Alerts: "alert", Dashboards: "board", FollowUps: "tickets", Attribution: "sources", Curated: "decisions", FullLog: "log"}
+	rules := []Rule{{Boundary: "internal", Repo: "api", Pattern: "src/*", Service: "web", Group: "app", Owner: "o"}, {Boundary: "contract", Repo: "api", Pattern: "ops/*", Service: "deploy", Group: "infra", Owner: "other"}}
+	e := Evidence{Stage: "handoff", Impact: Impact{Paths: []ChangedPath{{"api", "edit", "src/file", ""}, {"api", "edit", "ops/file", ""}}}, Spec: strings.Repeat("c", 40), PRs: []PullRequest{{"api", 1, strings.Repeat("d", 40)}}, Artifacts: map[string]string{"api": strings.Repeat("a", 40)}, Changes: map[string]string{"api": strings.Repeat("b", 40)}, MergedDocs: "docs", Runbooks: "ops", Alerts: "alert", Dashboards: "board", FollowUps: "tickets", Attribution: "sources", Curated: "decisions", FullLog: "log"}
 	return d, rules, e
 }
 
@@ -65,21 +65,25 @@ func TestProjectLifecycleRoundTrip(t *testing.T) {
 	lifeOK(t, d.Publish("p", v.Revision, e))
 	lifeReject(t, d.Publish("p", v.Revision, e))
 	v = projectState(t, d)
-	lifeReject(t, d.AcceptHandoff("other", "p", "app", "web", v.Revision))
-	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", v.Revision))
-	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", v.Revision))
+	lifeReject(t, d.AcceptHandoff("other", "p", "app", "web", "handoff", v.Actions["handoff"]))
+	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", "handoff", v.Actions["handoff"]))
+	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", "handoff", v.Actions["handoff"]))
 	lifeReject(t, d.SetArchivedFlag("p", true, 1))
-	lifeOK(t, d.AcceptHandoff("other", "p", "infra", "deploy", v.Revision))
+	lifeOK(t, d.AcceptHandoff("other", "p", "infra", "deploy", "handoff", v.Actions["handoff"]))
 	lifeOK(t, d.Publish("p", v.Revision, e))
-	lifeReject(t, d.AcceptHandoff("o", "p", "app", "web", v.Revision))
+	lifeReject(t, d.AcceptHandoff("o", "p", "app", "web", "handoff", v.Actions["handoff"]))
 	lifeReject(t, d.SetArchivedFlag("p", true, 1))
 	v = projectState(t, d)
-	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", v.Revision))
-	lifeOK(t, d.AcceptHandoff("other", "p", "infra", "deploy", v.Revision))
+	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", "handoff", v.Actions["handoff"]))
+	lifeOK(t, d.AcceptHandoff("other", "p", "infra", "deploy", "handoff", v.Actions["handoff"]))
+	for _, action := range []string{"spec", "pr"} {
+		lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", action, v.Actions[action]))
+		lifeOK(t, d.AcceptHandoff("other", "p", "infra", "deploy", action, v.Actions[action]))
+	}
 	db, err := Open()
 	lifeOK(t, err)
 	defer db.Close()
-	if got := projectState(t, db); got.Kind != Project || len(got.Approvals) != 2 || got.Revision != v.Revision {
+	if got := projectState(t, db); got.Kind != Project || len(got.Approvals) != 6 || got.Revision != v.Revision {
 		t.Fatal(got)
 	}
 	lifeOK(t, db.SetArchivedFlag("p", true, 2))
@@ -95,23 +99,29 @@ func TestProjectLifecycleRoundTrip(t *testing.T) {
 }
 func TestProjectOwnerRevalidation(t *testing.T) {
 	d, rules, e := lifecycleFixture(t)
+	e.Impact.Paths = e.Impact.Paths[:1]
 	lifeOK(t, d.ReplaceRegistry(rules[:1]))
 	lifeOK(t, d.Publish("p", projectState(t, d).Revision, e))
 	v := projectState(t, d)
-	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", v.Revision))
+	for _, action := range []string{"spec", "pr", "handoff"} {
+		lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", action, v.Actions[action]))
+	}
 	lifeOK(t, d.SetArchivedFlag("o", true, 1))
 	lifeReject(t, d.SetArchivedFlag("p", true, 1))
 	lifeOK(t, d.SetArchivedFlag("o", false, 0))
+	if len(projectState(t, d).Approvals) != 0 {
+		t.Fatal("owner approval survived archive")
+	}
 	lifeReject(t, d.SetArchivedFlag("p", true, 1))
-	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", v.Revision))
+	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", "handoff", v.Actions["handoff"]))
 	lifeOK(t, d.DeleteSession("o"))
 	lifeOK(t, d.PutSession(Session{ID: "o", Scope: ScopeWork}))
 	lifeOK(t, d.SetCoordinatorRepoGrants("o", []string{"api"}))
 	lifeOK(t, d.Enroll("o", Operator))
-	lifeReject(t, d.AcceptHandoff("o", "p", "app", "web", v.Revision))
+	lifeReject(t, d.AcceptHandoff("o", "p", "app", "web", "handoff", v.Actions["handoff"]))
 	lifeReject(t, d.SetArchivedFlag("p", true, 1))
 	lifeOK(t, d.ReplaceRegistry(rules[:1]))
-	lifeReject(t, d.AcceptHandoff("o", "p", "app", "web", v.Revision))
+	lifeReject(t, d.AcceptHandoff("o", "p", "app", "web", "handoff", v.Actions["handoff"]))
 }
 
 func TestProjectDecisionLog(t *testing.T) {
@@ -174,7 +184,7 @@ func TestProjectRulesAndConcurrentPublication(t *testing.T) {
 	}
 	_, err := d.MatchService("api", "../outside")
 	lifeReject(t, err)
-	lifeReject(t, d.ReplaceRegistry(append(rules, Rule{"api", "*", "web", "app", "other"})))
+	lifeReject(t, d.ReplaceRegistry(append(rules, Rule{Boundary: "internal", Repo: "api", Pattern: "*", Service: "web", Group: "app", Owner: "other"})))
 	initial := projectState(t, d)
 	results := make(chan error, 2)
 	for range 2 {
@@ -185,14 +195,17 @@ func TestProjectRulesAndConcurrentPublication(t *testing.T) {
 		t.Fatal(a, b)
 	}
 	v := projectState(t, d)
-	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", v.Revision))
+	lifeOK(t, d.AcceptHandoff("o", "p", "app", "web", "handoff", v.Actions["handoff"]))
 	lifeOK(t, d.SetCoordinatorRepoGrants("o", nil))
-	lifeReject(t, d.AcceptHandoff("o", "p", "app", "web", v.Revision))
+	if len(projectState(t, d).Approvals) != 0 {
+		t.Fatal("owner approval survived grant revocation")
+	}
+	lifeReject(t, d.AcceptHandoff("o", "p", "app", "web", "handoff", v.Actions["handoff"]))
 	lifeOK(t, d.SetCoordinatorRepoGrants("o", []string{"api"}))
-	lifeOK(t, d.AcceptHandoff("other", "p", "infra", "deploy", v.Revision))
+	lifeOK(t, d.AcceptHandoff("other", "p", "infra", "deploy", "handoff", v.Actions["handoff"]))
 	lifeReject(t, d.SetArchivedFlag("p", true, 123))
 	lifeOK(t, d.Withdraw("p", v.Revision))
-	lifeReject(t, d.AcceptHandoff("other", "p", "infra", "deploy", v.Revision))
+	lifeReject(t, d.AcceptHandoff("other", "p", "infra", "deploy", "handoff", v.Actions["handoff"]))
 	lifeReject(t, d.Publish("p", v.Revision, e))
 }
 

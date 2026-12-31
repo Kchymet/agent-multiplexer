@@ -70,14 +70,14 @@ func cmdAgent(args []string) error {
 		// a coordinator) changes: the event-driven alternative to polling.
 		return cmdAgentWait(args[1:])
 	case "accept-handoff":
-		if len(args) != 5 {
-			return fmt.Errorf("expected project, group, service and revision")
+		if len(args) != 6 {
+			return fmt.Errorf("expected project, group, service, action and revision")
 		}
 		id, err := selfAgentID(nil, loadAgentSessionContext)
 		if err != nil {
 			return err
 		}
-		_, err = restrictedAction(core.Action{Action: core.ActionHandoff, ID: id, Fields: map[string]string{"project": args[1], "group": args[2], "service": args[3], "revision": args[4]}})
+		_, err = restrictedAction(core.Action{Action: core.ActionHandoff, ID: id, Fields: map[string]string{"project": args[1], "group": args[2], "service": args[3], "action": args[4], "revision": args[5]}})
 		return err
 	case "raise":
 		// Upward signals: a structured follow-up / outstanding / decision /

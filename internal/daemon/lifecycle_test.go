@@ -43,7 +43,7 @@ func TestLifecycleHostAndOwnerRPC(t *testing.T) {
 			t.Fatal(res)
 		}
 	}
-	if res := host("", "registry", map[string]string{"json": `[{"repo":"api","pattern":"*","group":"app","service":"web","owner":"foreign"}]`}); !res.OK {
+	if res := host("", "registry", map[string]string{"json": `[{"boundary":"internal","repo":"api","pattern":"*","group":"app","service":"web","owner":"foreign"}]`}); !res.OK {
 		t.Fatal(res)
 	}
 	read := func() store.Lifecycle {
@@ -54,7 +54,7 @@ func TestLifecycleHostAndOwnerRPC(t *testing.T) {
 	}
 	v := read()
 	sha := strings.Repeat("a", 40)
-	e := store.Evidence{Artifacts: map[string]string{"api": sha}, Changes: map[string]string{"api": sha}, MergedDocs: "docs", Runbooks: "run", Alerts: "alerts", Dashboards: "graphs", FollowUps: "tickets", Curated: "summary", FullLog: "log", Attribution: "actor"}
+	e := store.Evidence{Stage: "handoff", Impact: store.Impact{Paths: []store.ChangedPath{{Repo: "api", Kind: "edit", Path: "file"}}}, Spec: sha, PRs: []store.PullRequest{{Repo: "api", Number: 1, Head: sha}}, Artifacts: map[string]string{"api": sha}, Changes: map[string]string{"api": sha}, MergedDocs: "docs", Runbooks: "run", Alerts: "alerts", Dashboards: "graphs", FollowUps: "tickets", Curated: "summary", FullLog: "log", Attribution: "actor"}
 	raw, err := json.Marshal(e)
 	must(err)
 	if res := host("root", "publish", map[string]string{"revision": v.Revision, "json": string(raw)}); !res.OK {
@@ -77,7 +77,7 @@ func TestLifecycleHostAndOwnerRPC(t *testing.T) {
 	}
 	req := groupArchiveRequest(ps["foreign"])
 	req.Call.Verb = core.ActionHandoff
-	req.Call.Fields = map[string]string{"project": "root", "group": "app", "service": "web", "revision": v.Revision}
+	req.Call.Fields = map[string]string{"project": "root", "group": "app", "service": "web", "action": "spec", "revision": v.Actions["spec"]}
 	forged := req
 	forged.Principal = ps["member"]
 	result, err = r.dispatch(ctx, forged)
@@ -92,9 +92,13 @@ func TestLifecycleHostAndOwnerRPC(t *testing.T) {
 		t.Fatal("restricted lifecycle management")
 	}
 	req.Call.Verb = core.ActionHandoff
-	result, err = r.dispatch(ctx, req)
-	if err != nil || result.Status != sessionrpc.StatusOK {
-		t.Fatal(result, err)
+	for _, action := range []string{"spec", "pr", "handoff"} {
+		req.Call.Fields["action"] = action
+		req.Call.Fields["revision"] = v.Actions[action]
+		result, err = r.dispatch(ctx, req)
+		if err != nil || result.Status != sessionrpc.StatusOK {
+			t.Fatal(result, err)
+		}
 	}
 	result, err = r.dispatch(ctx, self)
 	if err != nil || result.Status != sessionrpc.StatusOK || result.Receipt == nil {

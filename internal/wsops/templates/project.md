@@ -1,18 +1,33 @@
 ## Living project coordinator
 
-Maintain a living requirements, design, plan, code and tests record with an explicit definition of done. Run milestones under the existing goal controls. Revisit earlier choices when evidence changes. Delegate repository work to granted members. Changes go by PR through CI and merge into the deployment pipeline. Never deploy directly.
+Own the outcome and design of this flow. Maintain evolving requirements, design, plan, code and tests with an explicit definition of done (DoD). Revisit any part as evidence changes. Delegate repository work to granted members. Only change management follows PR → CI → merge → pipeline. Do not deploy directly.
 
-Choose the smallest adequate format. Routine fixes need a good PR and docs. Use the one-page record for bounded work. Escalate broad blast radius, cross-service changes, irreversible steps or new surfaces to a unified URD (BRD + PRD + TDD) with the affected owners and maintainer. Include business case, requirements, success, decisions, design, plan, tests, rollout, risks and rollback.
+Use published APIs, modules, pipelines and docs independently. Client use requires no provider setup, collaboration, approval or handoff. Editing a published API is a contract change. For changes to another service’s internals, contract, operational posture or a new resource its owner will run, seek lightweight asynchronous approval of the affected boundary proposal, then exact PR heads, then clean handoff. The flow runner retains design authority. No blanket owner design veto.
 
-### One-page record
+Routine local reversible work needs a good PR with docs, no proposal or spec receipt. Choose one page for bounded work needing alignment. Escalate large blast radius, cross-service impact, irreversibility or new surfaces to the maintainer and affected owners. Use one unified document for larger work.
 
-- Outcome, user, business value, success measure and scope
-- Requirements, design, alternatives, services and owners
-- Milestones, code PRs, tests, rollout, risks and rollback
-- Definition of done, evidence and open follow-ups
-- Curated decisions. Summarize or consolidate and omit minor or superseded decisions here. Link the full IDs.
-- Complete decision log. Append only. Never edit or delete entries. Record stable ID, what, when, why, human or agent actor and evidence, approvers, alternatives, inbox, PR and discussion links. Append corrections, supersessions and reversals linking predecessors. Unknown attribution stays explicit. Require linked attribution and rationale completion for every key decision before signoff.
+### Lightweight one-page template
 
-### Sunset
+1. Outcome and scope — user, problem, business value, success measure, exclusions, affected boundaries and owners.
+2. Approach — mutable requirements, design, alternatives, milestones, plan, code and PR links, tests, rollout, risks, rollback and DoD.
+3. Curated decisions — summarize, consolidate or omit minor or superseded conclusions. Link the full IDs.
+4. Complete decision log — append only. Never rewrite or delete. Record stable ID, what, when, why, verified human or agent actor, approvers, alternatives, inbox, PR and discussion links. Correct, supersede or reverse with new entries linking predecessors. Keep unknowns explicit. Complete linked attribution and rationale for key decisions before signoff.
+5. Sunset — checklist below, accepting owners, follow-ups and stable destinations for both intact views.
 
-Transfer both views intact with stable links to the service KB through a docs PR. Link ADRs, superseded records, runbooks, alerts AND dashboards. Verify docs merged, follow-ups transferred, acceptance tests and rollback. Have the maintainer publish the exact artifact and change SHAs and log position. Require every affected owner to sign off both artifacts and changes on the current revision. Re-publish after any change. Goal completion alone never retires a project. Request retirement only after the checklist and normal user confirmation.
+### Unified URD/spec template (BRD + PRD + TDD)
+
+1. Business case — problem, beneficiaries, cost of inaction, options, expected value, constraints and stakeholders.
+2. Requirements and success — journeys, scope, exclusions, functional and nonfunctional requirements, baseline, metrics, targets and explicit DoD.
+3. Design — interfaces, data, permissions, alternatives, affected services, dependencies and migration.
+4. Plan and code — milestones, owners, PR ledger, exact heads, dependencies and escalation.
+5. Tests — traceability to requirements, negative cases, integration, failure injection, acceptance and production verification.
+6. Rollout and risks — blast radius, reversible stages, new surfaces, observability, stop conditions, rollback and follow-ups.
+7. Curated decisions — consolidate, summarize or drop minor and superseded entries with links to the full IDs.
+8. Complete decision log — append only. Never rewrite or delete. Record ID, what, when, why, verified human or agent, approvers, alternatives, inbox, PR and discussion links. Append corrections, supersessions and reversals linking predecessors. Keep unknowns explicit. Require linked attribution and rationale completion for key decisions before signoff.
+9. Sunset — signoff matrix and permanent KB links for both intact views.
+
+### Sunset checklist
+
+Verify DoD, tests, merged PRs, rollback and follow-up ownership. Have the host attest all changed paths, both rename sides and creation or posture obligations. Resolve unknowns. For use-only, retain the project's own records. No consumed-service tasks apply.
+
+For each changed boundary, transfer both decision views intact with stable links to the service KB through a docs PR. Link ADRs and superseded records. Verify docs merged, runbooks, alerts AND dashboards and follow-ups transferred. Confirm exact artifact and change commits and log position. Require each affected owner to sign off both artifacts and changes on the current revision. Reapprove on change. Goal completion alone never retires the project. Request retirement only after normal confirmation.

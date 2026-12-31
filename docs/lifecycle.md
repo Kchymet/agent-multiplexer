@@ -18,7 +18,9 @@ Use a separate durable workgroup for each owner or its supervising team. A membe
 
 ## Team boundaries and impact routing
 
-See the [curated decisions and complete append-only log](lifecycle-decisions.md), especially [LC-002](lifecycle-decisions.md#lc-002). This is a provisional Team Topologies mapping. A living project approximates a stream-aligned team following its own flow. A service owner maintains a platform or service boundary and publishes interfaces, support expectations and a KB. A reviewer provides enabling support and guardrails. Types describe work, without granting authority.
+See the [curated decisions and complete append-only log](lifecycle-decisions.md), especially [LC-002](lifecycle-decisions.md#lc-002). This is a provisional Team Topologies mapping. A living project approximates a stream-aligned team following its own flow. [LC-004](lifecycle-decisions.md#lc-004) makes most owners flow-aligned. Ownership means maintaining, evolving, operating and running the service with DORA accountability. An owner publishes interfaces, support expectations and a KB. Design belongs to whoever runs the flow. An owner has no general design veto. A reviewer provides enabling support and guardrails. Types describe work, without granting authority.
+
+Owners may run their own flows, especially isolated internal changes, without creating a project. Update the service KB directly through ordinary reviewed PRs. No self-handoff or routine proposal is required. Preserve independent review. For changes across boundaries, limit asynchronous proposal and PR approval to the changed boundary and transfer responsibilities cleanly.
 
 **X-as-a-service is the default interaction.** Using a published API, module, pipeline or documentation needs no provider permission, collaboration, review or handoff. Normal repository permissions and change management still apply to the consumer’s own work. Editing the API definition, module internals, pipeline implementation or operational policy can change the provider boundary. A shared repository is neither evidence of impact nor a reason to involve every owner.
 
@@ -30,7 +32,7 @@ See the [curated decisions and complete append-only log](lifecycle-decisions.md)
 | Mixed or renamed | Resolve both old and new paths independently. Union changed services and operational additions. A use match never removes a change obligation. |
 | Unknown path, scope, service, incomplete declaration, invalid mapping or stale evidence | Block normal retirement and correct the evidence or registry. Never treat missing evidence as use. |
 
-### Implementation contract for this draft
+### Implementation contract
 
 1. Grants bound permissible scope. The trusted host attests a complete change manifest at exact commits, including additions, deletions, edits and old/new rename paths. Check normalized paths, repo membership and completeness. Never accept an owner list from the project. Enforce an explicit use-only declaration iff the derived change set is empty.
 2. Registry rules distinguish consumption paths from internal and contract changes. Resolve by repo and last matching glob. Declare creation and operational posture impacts by stable service and group. Validate assignments against the registry. A published-use rule needs no active owner. Reject unresolvable changes. Preserve every affected pair across different paths, repos and rename sides.
@@ -47,15 +49,13 @@ The Direct and provider creation maps cannot enroll sessions. Inventory and Harn
 | Caller | Allowed here |
 | --- | --- |
 | Authenticated host | Enroll, replace or inspect rules, inspect state, export scoped answers, publish or withdraw evidence, explicitly override. Cannot submit a session acceptance by claiming an owner ID. |
-| Assigned active owner session | Accept both artifacts and changes for its own group/service on an exact current revision. |
+| Assigned active owner session | Approve a boundary spec, exact PR heads or both handoff artifacts and changes for its own group/service at the corresponding action revision. |
 | Project coordinator and members | Existing scoped coordination, raising decisions and normal archive requests. |
 | Other sessions, Direct and provider clients | Existing grants only. No lifecycle management or export. |
 
 Management and approval use disjoint verbs. A typed owner still needs the live repository grant (and member assignment where applicable). The daemon checks the current credential under session admission, derives the subject and resolves it to the incarnation pinned by the registry. A restored or replaced owner must sign again. Rebind a replacement explicitly. Item state, free text, operator prompts, labels and CI success cannot sign.
 
 ## Operator walkthrough
-
-Draft transition. The first implementation at d16ada7 still over-routes grants. The contract above supersedes that implementation. Keep this PR in draft until the walkthrough and enforcement match.
 
 **Privacy before enrollment.** Living projects permanently retain scoped inbox decision answers, including free text, in the host database and its backups. Records survive successful delivery, normal answer pruning, archive and session deletion. Do not enroll where this retention is inappropriate. Keep secrets out. Limit host and backup access. Export only to authorized readers. Review disclosure and reference sensitive evidence by access-controlled links before opening a docs PR. Never send content or identities to metrics.
 
@@ -67,23 +67,56 @@ amux lifecycle enroll "$operator" owner-operator
 amux lifecycle enroll "$project" living-project --retain-decisions
 amux lifecycle registry --replace < services.json
 amux lifecycle registry
-amux lifecycle match harness backend/session/store.go
+amux lifecycle match harness backend/server.go
 amux lifecycle show "$project"
 ```
 
-Example services.json for an existing owner whose actual ID is abc123. Use stable lowercase group and service slugs. Each pair names exactly one owner. Repeat a pair for several paths or repos. Import is atomic and limited to 256 rules and 64 KiB. Match normalized repo-relative paths with Go path.Match globs, last match wins. A lone * is a repository catch-all. No negation or recursive globstar syntax. The final routing rules distinguish use from change. Only changed boundaries require owners.
+Example services.json. Assign only existing owners. Stable service IDs have one group, owner and topology across all paths. Topology defaults to `flow-aligned` and can be `platform`. A use rule describes client code that consumes a published interface. Omit group, service, topology and owner entirely on such rules. A registry containing only the use rule below needs no owner setup. Limit the rule to known client paths. A broad use wildcard could incorrectly exempt provider changes.
 
 ```json
 [
-  {"repo":"harness","pattern":"*","group":"harness","service":"web","owner":"abc123"},
-  {"repo":"harness","pattern":"backend/*","group":"harness","service":"api","owner":"abc123"}
+  {"repo":"harness","pattern":"clients/*","boundary":"use"},
+  {"repo":"harness","pattern":"backend/*","boundary":"internal","group":"harness","service":"api","owner":"abc123","topology":"flow-aligned"},
+  {"repo":"harness","pattern":"openapi/*","boundary":"contract","group":"harness","service":"api","owner":"abc123"}
 ]
 ```
 
-Withdraw before revising any published work. Freeze the candidate, verify the actual merged artifacts and changes on the authoritative repositories, then publish a complete replacement against the current revision from show. Each repo must have one full lowercase Git object ID in each map. Use immutable manifests at those commits for multiple PRs. Supply the current journal cursor from show and durable references for both decision views, completed attribution and rationale, merged docs, operations and transferred work. Example evidence.json uses illustrative SHAs.
+Import is atomic, at most 256 rules and 64 KiB. Last repo-relative Go path.Match glob wins. Only a lone * matches across directories. No negation or recursive globstar. Unmatched paths are unresolved. An unused grant has no effect. Publish the complete trusted manifest from the host. Include each add, edit, delete or rename. A rename requires both path (new) and previous (old) in the same repo. Represent cross-repo moves as delete plus add. Declare owner-operated creation and posture changes in obligations even when no provider files changed. Obligations only add affected owners and must resolve to registered group/service pairs.
+
+For a routine project using published interfaces, a final publication like this suffices. No spec, PR receipt, provider evidence or owner is needed. Normal repository PR, docs and tests still apply. The example uses illustrative SHAs and assumes an empty journal.
 
 ```json
 {
+  "stage":"handoff",
+  "impact":{"paths":[{"repo":"harness","kind":"edit","path":"clients/request.go"}],"useOnly":true},
+  "changes":{"harness":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+  "through":0
+}
+```
+
+For a cross-boundary proposal, publish this spec before any PR exists. Ask only for agreement on the interface change and duties. Supply the proposed paths now and replace them with the complete verified paths later. A different manifest requires new approvals. Use the exact commit containing the proposal and the latest through value from show.
+
+```json
+{
+  "stage":"spec",
+  "impact":{"paths":[{"repo":"harness","kind":"edit","path":"openapi/orders.yaml"}],"useOnly":false},
+  "spec":"cccccccccccccccccccccccccccccccccccccccc",
+  "through":0
+}
+```
+
+At PR review publish the same fields with stage `pr` and the exact prs array. At handoff include the full candidate below. It illustrates an **additional** posture obligation. If known at proposal time include that obligation from the outset. For a new resource use kind `creation`. Each touched repo needs an exact change commit and, for changed boundaries, an artifact commit and PR head evidence. List all PRs. Use immutable manifests to cover multiple merged changes. Verify approved heads map to merges and linked evidence on the authoritative repositories.
+
+```json
+{
+  "stage":"handoff",
+  "impact":{
+    "paths":[{"repo":"harness","kind":"edit","path":"openapi/orders.yaml"}],
+    "obligations":[{"group":"harness","service":"api","kind":"posture"}],
+    "useOnly":false
+  },
+  "spec":"cccccccccccccccccccccccccccccccccccccccc",
+  "prs":[{"repo":"harness","number":42,"head":"dddddddddddddddddddddddddddddddddddddddd"}],
   "artifacts":{"harness":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
   "changes":{"harness":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
   "mergedDocs":"kb/harness/index.md#merged",
@@ -99,16 +132,21 @@ Withdraw before revising any published work. Freeze the candidate, verify the ac
 ```
 
 ```sh
+# Host, once per publication. Use the latest revision from show.
 amux lifecycle publish "$project" "$current_revision" < evidence.json
 amux lifecycle show "$project"
-# In the assigned owner's session after reviewing the host snapshot and evidence
-amux agent accept-handoff "$project" harness web "$published_revision"
-amux agent accept-handoff "$project" harness api "$published_revision"
-# On the host after normal checks and confirmation
+# Assigned owner, each command only after its own review.
+# Copy the corresponding value under actions, never the project revision.
+amux agent accept-handoff "$project" harness api spec "$spec_revision"
+amux agent accept-handoff "$project" harness api pr "$pr_revision"
+amux agent accept-handoff "$project" harness api handoff "$handoff_revision"
+# Host after normal checks and confirmation
 amux archive "$project"
 ```
 
-The maintainer supplies the trusted show snapshot to each owner through an authorized channel. Verify the exact commits, linked contents, log cursor and signoff scope before accepting. Withhold on disagreement and raise the problems. Use `amux lifecycle withdraw "$project" "$published_revision"` before changes, then read the new revision. Each publication gets a fresh digest with a random nonce even for identical content. Publication history is immutable. Republish, withdrawal, registry replacement, newly recorded decisions and project restoration invalidate live approvals. Owner eligibility is rechecked at use. The database enforces exact revisions, complete fields, scope and signatures. The maintainer and owners attest facts outside it, including whether SHAs remain current, docs merged, tests passed and links resolve. No live Git or monitoring lookup runs here. Unreported external changes cannot be detected by this slice.
+Share the authenticated show snapshot through an approved channel. Review affected pairs, scoped commits, linked contents and log position. Withhold signoff and raise gaps. Actions can be accepted asynchronously. Each action has its own immutable revision. New proposal scope invalidates everything downstream. Advancing to PR or handoff preserves unchanged upstream receipts. New PR heads require fresh PR and handoff approval. Every final publication requires fresh handoff approval. Registry replacement, withdrawal, recording a decision or project restore clears live publications. Withdrawing with `amux lifecycle withdraw "$project" "$current_revision"` invalidates the candidate before external edits. Recheck owner eligibility at acceptance and retirement.
+
+The database checks exact revisions, fields, routing, scope and authenticated receipts. The host attests completeness of changed paths, obligations, heads and freshness. Owners verify external facts including docs merged, operational readiness, linked attribution and rationale completion. No live Git or monitoring lookup runs here. Unreported external changes cannot be detected in this slice.
 
 The exceptional host command `amux lifecycle override "$project" "$current_revision" "incident ticket and reason"` archives that project once, records the revision, time and reason, and preserves the ordinary open-PR guard. It works even if no eligible owners remain. The authority is the authenticated host, without personal attribution. No generic force flag, toggle, delete, kill or agent self-completion can override. Delete a project only after archive. Restoration starts a new handoff cycle.
 
@@ -165,16 +203,16 @@ Apply provider approval and KB transfer only to affected services as defined abo
 
 ## Proposed service groups and workgroup map
 
-Pending maintainer decision it-61dd629f. These are planning labels only. No registry seed, retyping, grants or sessions are created.
+Initial proposal per it-61dd629f and d-s7scbt3g63. These are planning labels only. No registry seed, retyping, grants or owner groups are created. A topology belongs to a service across all its path rules. It does not change permissions.
 
-| Stable group proposal | Scope |
-| --- | --- |
-| harness | Harness backend and web, including their integration contract |
-| harness-android | Android client |
-| manifest | Manifest, pipeline-engine and Terraform provider |
-| infra | Infrastructure and GCP |
-| marketing | Marketing site |
-| amux | Multiplexer, CLI and daemon |
+| Group | Service scope | Proposed topology |
+| --- | --- | --- |
+| harness | Harness backend and web, including their integration contract | flow-aligned |
+| harness-android | Android client | flow-aligned |
+| manifest | Manifest, pipeline-engine and Terraform provider | platform, X-as-a-service |
+| infra | Infrastructure and GCP | flow-aligned initially, reconsider platform when a defined self-service product exists |
+| marketing | Marketing site | flow-aligned |
+| amux | Multiplexer, CLI and daemon | flow-aligned |
 
 | Workgroup | Interpretation and interface |
 | --- | --- |
@@ -189,7 +227,7 @@ Pending maintainer decision it-61dd629f. These are planning labels only. No regi
 
 ## Service productivity and local L3 joins
 
-Future contract with 5eaa99 (it-0d4d749d). No new event producers, scheduler, export or metrics in this implementation. Measure DORA per service under its accountable owner. Projects contribute to service outcomes. Do not rank agents or assign a separate deployment to each project.
+Future contract with 5eaa99 (it-0d4d749d). Before measurement starts, require registry revision and assignment interval emitters, project change-link emitters, handoff emitters and changed-boundary blocked/unblocked wait emitters (it-50fad971). Mark pre-emitter periods unknown. Never backfill historical ownership from current assignments. No new event producers, scheduler, export or metrics in this implementation. Measure DORA per service under its accountable owner. Projects contribute to service outcomes. Do not rank agents or assign a separate deployment to each project.
 
 - Primary lead time runs from proposal creation (earliest linked proposal for combined work) to verified production. Report conventional commit-to-deploy separately. Missing proposal, verification or linkage is unknown. Track coverage and preserve incomplete work separately.
 - Measure deployment frequency from distinct verified production deployments per service and time window. Change failure rate counts distinct deployments linked to failures divided by eligible deployments. Time to restore runs from service incident start to verified restoration. Deduplicate incident and restore IDs.
