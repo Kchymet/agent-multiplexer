@@ -110,6 +110,7 @@ func (e *composerBusyError) Error() string {
 
 // typedRequest is one piece of text for an agent's composer.
 type typedRequest struct {
+	recovery bool // never dismiss a selector or type blind
 	// beforeInput lets a durable sender distinguish a busy composer from
 	// any refusal after keystrokes (including selector dismissal).
 	beforeInput func()
@@ -205,6 +206,9 @@ func (d *Daemon) deliverTyped(ctx context.Context, req typedRequest) error {
 	obs, observable := req.instance.(paneObserver)
 	if observable {
 		_, observable = obs.Screen()
+	}
+	if req.recovery && (dismiss || !observable) {
+		return fmt.Errorf("recovery needs a visible composer without a question")
 	}
 	if !observable {
 		// The engine cannot show amux this pane, so there is nothing to check.

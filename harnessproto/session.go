@@ -8,6 +8,7 @@ package harnessproto
 // StateUnknown (the attention ladder); Section ∈ SectionWorkgroups|SectionRepos|
 // SectionDetached|SectionArchived. Archived is emitted only when true.
 type Session struct {
+	Recovery string `json:"recovery,omitempty"` // host recovery decision, no transcript content
 	// AccountBinding is safe workload routing metadata, never upstream identity.
 	// Omitted means binding unknown; never infer it from the current default.
 	AccountBinding *AccountBinding `json:"accountBinding,omitempty"`

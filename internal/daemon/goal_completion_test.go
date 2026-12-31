@@ -25,17 +25,24 @@ import (
 // goal yet) and lets the test push the notifications a live goal lifecycle
 // produces. It follows newStructuredRPCServer, which is turn-only.
 type goalAppServer struct {
-	endpoint string
-	threadID string
-	ready    chan struct{} // closed once the supervisor has read the (empty) goal
+	endpoint    string
+	threadID    string
+	starts      chan string
+	initialGoal any
+	sets        chan string
+	ready       chan struct{} // closed once the supervisor has read the (empty) goal
 
 	mu   sync.Mutex
 	conn *websocket.Conn
 }
 
-func newGoalAppServer(t *testing.T) *goalAppServer {
+func newGoalAppServer(t *testing.T, initial ...any) *goalAppServer {
 	t.Helper()
-	g := &goalAppServer{threadID: "goal-thread", ready: make(chan struct{})}
+	g := &goalAppServer{starts: make(chan string, 8), threadID: "goal-thread", ready: make(chan struct{})}
+	g.sets = make(chan string, 8)
+	if len(initial) > 0 {
+		g.initialGoal = initial[0]
+	}
 	var once sync.Once
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
@@ -65,8 +72,16 @@ func newGoalAppServer(t *testing.T) *goalAppServer {
 				result = map[string]any{"capabilities": map[string]any{}}
 			case "thread/start", "thread/resume":
 				result = map[string]any{"thread": map[string]any{"id": g.threadID}}
+			case "turn/start":
+				g.starts <- string(raw)
+				result = map[string]any{"turn": map[string]any{"id": "resumed"}}
 			case "thread/goal/get":
-				result = map[string]any{"goal": nil}
+				result = map[string]any{"goal": g.initialGoal}
+			case "thread/goal/set":
+				g.sets <- string(raw)
+				if goal, ok := g.initialGoal.(map[string]any); ok {
+					result = map[string]any{"goal": map[string]any{"threadId": g.threadID, "objective": goal["objective"], "createdAt": goal["createdAt"], "status": "active"}}
+				}
 			}
 			g.write(map[string]any{"id": call.ID, "result": result})
 			if call.Method == "thread/goal/get" {

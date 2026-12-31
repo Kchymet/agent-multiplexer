@@ -313,6 +313,10 @@ terminal/editor tabs remain running. For Codex App Server sessions, both the
 supervised server and its attached agent UI are replaced using the saved thread.
 The shortcut is configurable as `keys.restart-agent`.
 
+For optional staggered retries and recovery after interruptions, enable
+[interrupted work recovery](recovery.md). The following restart behavior
+applies by default.
+
 Restarts automatically continue work that was running. Claude Code and Codex
 PTY sessions receive a one-time continuation prompt when resuming an existing
 conversation with an explicit running hook state. Idle, waiting-for-input and
