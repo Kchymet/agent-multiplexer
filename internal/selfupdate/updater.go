@@ -57,6 +57,18 @@ func (u *Updater) InstalledVersion(ctx context.Context) (string, error) {
 	return u.probe(ctx, u.Target)
 }
 
+func (u *Updater) binaryAsset() (string, error) {
+	goos, goarch := u.platform()
+	name := u.BinaryName
+	if name == "" {
+		name = "amux"
+	}
+	if name != "amux" && name != "gwyn" {
+		return "", fmt.Errorf("unsupported update binary name %q", name)
+	}
+	return name + "-" + goos + "-" + goarch, nil
+}
+
 // Fetch downloads the release binary for this platform (and the shell shim)
 // into the staging directory, verifies both against the release's SHA256SUMS,
 // and runs the binary to confirm it executes here and reports the manifest's
@@ -65,19 +77,15 @@ func (u *Updater) Fetch(ctx context.Context, m Manifest) (*Staged, error) {
 	if err := m.Validate(); err != nil {
 		return nil, err
 	}
-	sums, err := u.Source.Sums(ctx, m.Version)
+	sums, proof, err := u.Source.release(ctx, m, nil)
 	if err != nil {
 		return nil, err
 	}
 	goos, goarch := u.platform()
-	name := u.BinaryName
-	if name == "" {
-		name = "amux"
+	asset, err := u.binaryAsset()
+	if err != nil {
+		return nil, err
 	}
-	if name != "amux" && name != "gwyn" {
-		return nil, fmt.Errorf("unsupported update binary name %q", name)
-	}
-	asset := name + "-" + goos + "-" + goarch
 	want, ok := sums[asset]
 	if !ok {
 		return nil, fmt.Errorf("release %s has no %s asset for this platform", m.Version, asset)
@@ -99,7 +107,7 @@ func (u *Updater) Fetch(ctx context.Context, m Manifest) (*Staged, error) {
 		_ = os.Remove(final)
 		return nil, fmt.Errorf("downloaded %s reports version %s, release manifest says %s", asset, got, m.Version)
 	}
-	st := &Staged{Manifest: m, File: final, SHA256: want, Target: u.Target}
+	st := &Staged{Manifest: m, Proof: proof, File: final, SHA256: want, Target: u.Target}
 	if wantShim, ok := sums[ShimAsset]; ok && u.ShimPath != "" {
 		b, err := u.Source.Asset(ctx, m.Version, ShimAsset)
 		if err != nil {
@@ -152,11 +160,36 @@ func (u *Updater) Apply(st *State, staged *Staged) error {
 	if staged.Target != u.Target {
 		return fmt.Errorf("staged update targets %s, not %s", staged.Target, u.Target)
 	}
+	var shim []byte
+	if u.Source.enforced() {
+		sums, err := u.Source.verify(staged.Proof, staged.Manifest)
+		if err != nil {
+			return err
+		}
+		asset, err := u.binaryAsset()
+		if err != nil {
+			return err
+		}
+		if err := VerifySHA256(asset, staged.SHA256, sums[asset]); err != nil {
+			return err
+		}
+		if staged.Shim != "" && u.ShimPath != "" {
+			shim, err = os.ReadFile(staged.Shim)
+			if err != nil {
+				return err
+			}
+			if err := verifyBytes(ShimAsset, shim, sums); err != nil {
+				return err
+			}
+		}
+	}
 	if err := ReplaceFile(u.Target, staged.File, 0o755, staged.SHA256); err != nil {
 		return err
 	}
 	if staged.Shim != "" && u.ShimPath != "" {
-		if b, err := os.ReadFile(staged.Shim); err == nil {
+		if u.Source.enforced() {
+			_ = WriteFileAtomic(u.ShimPath, shim, 0644)
+		} else if b, err := os.ReadFile(staged.Shim); err == nil {
 			_ = WriteFileAtomic(u.ShimPath, b, 0o644)
 		}
 	}

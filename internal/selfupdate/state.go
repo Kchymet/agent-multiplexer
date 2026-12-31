@@ -41,10 +41,11 @@ type State struct {
 // Staged is a verified release binary waiting in the staging directory.
 type Staged struct {
 	Manifest
-	File   string `json:"file"`
-	SHA256 string `json:"sha256"`
-	Target string `json:"target"`
-	Shim   string `json:"shim,omitempty"`
+	Proof  *ReleaseProof `json:"proof,omitempty"`
+	File   string        `json:"file"`
+	SHA256 string        `json:"sha256"`
+	Target string        `json:"target"`
+	Shim   string        `json:"shim,omitempty"`
 	// Forced marks a stage the user requested over a development build
 	// (amux update --force); otherwise a dev build at Target is never replaced.
 	Forced bool `json:"forced,omitempty"`
