@@ -89,6 +89,34 @@ links merged, `raised` incremented, the current recipient re-notified —
 instead of creating a duplicate. A closed item no longer absorbs raises. One
 session may hold at most 100 active items.
 
+## Asking for a decision
+
+Give the maintainer a question they can answer, a consequence for each
+choice, a recommendation and links to the material to review.
+
+```sh
+amux agent raise --kind decision_needed --title "Site copy" \
+  --question "Should I publish the draft this afternoon?" \
+  --option "Publish: deploy the reviewed copy today" \
+  --option "Revise: keep the draft private and wait for edits" \
+  --recommend Revise --pr example/site#42
+```
+
+A new decision requires `--question` (500 characters) and at least one
+`--option` or explicit `--free-text` for an open question. Use up to nine
+unique labels (100 characters each). The first colon separates the label
+from its optional description (300 characters). `--recommend` must match a
+label. A written answer is always allowed. Escalation preserves these fields.
+Raising again replaces the question and options and invalidates older forms.
+
+In the dashboard, click a decision or press Enter or r. Pick a choice or
+use o to write an answer, then submit on Review. In a terminal, run
+`amux inbox show <id>` or `amux inbox answer <id>` with the item or decision
+entry ID. Enter a number, accept the marked default or type a response.
+Ctrl-D cancels. JSON and redirected show output never prompt. Scripts can
+pass answer text directly. Existing decisions without a question still
+accept text using the title as the prompt.
+
 ## Commands
 
 All act as the caller; identity comes only from the fixed session context.

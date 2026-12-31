@@ -107,9 +107,18 @@ var itemStdin io.Reader = os.Stdin
 func cmdAgentRaise(args []string) error {
 	fields := map[string]string{}
 	var prs, links []string
+	var decision *items.Decision
 	asJSON := false
 	for i := 0; i < len(args); {
 		a := args[i]
+		if a == "--free-text" {
+			if decision == nil {
+				decision = &items.Decision{}
+			}
+			decision.FreeText = true
+			i++
+			continue
+		}
 		if a == "--json" {
 			asJSON = true
 			i++
@@ -120,6 +129,7 @@ func cmdAgentRaise(args []string) error {
 		}
 		matched := false
 		for _, f := range []struct{ flag, field string }{
+			{"--question", "question"}, {"--option", "option"}, {"--recommend", "recommend"},
 			{"--kind", core.ItemKindField}, {"--title", core.ItemTitleField}, {"--detail", core.ItemDetailField},
 			{"--suggest", core.ItemSuggestField}, {"--pr", core.ItemPRsField}, {"--link", core.ItemLinksField},
 		} {
@@ -133,6 +143,22 @@ func cmdAgentRaise(args []string) error {
 			matched = true
 			i += n
 			switch f.field {
+			case "question", "recommend", "option":
+				if decision == nil {
+					decision = &items.Decision{}
+				}
+				switch f.field {
+				case "question":
+					decision.Question = v
+				case "recommend":
+					if strings.TrimSpace(v) == "" {
+						return usagef("--recommend needs a label")
+					}
+					decision.Recommend = v
+				case "option":
+					label, desc, _ := strings.Cut(v, ":")
+					decision.Options = append(decision.Options, items.Option{Label: label, Description: desc})
+				}
 			case core.ItemPRsField:
 				prs = append(prs, strings.Split(v, ",")...)
 			case core.ItemLinksField:
@@ -160,6 +186,17 @@ func cmdAgentRaise(args []string) error {
 	}
 	if !items.KnownKind(fields[core.ItemKindField]) {
 		return fmt.Errorf("unknown kind %q (want one of %s)", fields[core.ItemKindField], strings.Join(items.Kinds(), ", "))
+	}
+	clean, err := items.ValidateDecision(fields[core.ItemKindField], decision)
+	if err != nil {
+		return err
+	}
+	if clean != nil {
+		b, err := json.Marshal(clean)
+		if err != nil {
+			return err
+		}
+		fields[core.ItemDecisionField] = string(b)
 	}
 	for _, l := range links {
 		if strings.ContainsAny(l, "\n\r") {
@@ -353,6 +390,7 @@ func printItem(w io.Writer, it items.Item) {
 	for _, l := range it.Links {
 		fmt.Fprintf(w, "link:    %s\n", l)
 	}
+	renderDecision(w, it.Decision)
 	if it.Suggest != "" {
 		fmt.Fprintf(w, "suggest: %s\n", it.Suggest)
 	}

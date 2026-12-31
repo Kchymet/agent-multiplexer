@@ -175,6 +175,12 @@ func TestQueueAnswerPermissionsAndFields(t *testing.T) {
 	if act := <-q.applied; act.Fields[core.QueueTextField] != "Scope: api, web\nShip: yes" {
 		t.Errorf("text action = %+v", act)
 	}
+	if w := do(s, "POST", path(qDecision), steer.AccessToken, answer(QueueAnswerRequest{IdemKey: "ok4", Answer: "Wait"})); w.Code != 200 {
+		t.Fatalf("decision: %d %s", w.Code, w.Body)
+	}
+	if act := <-q.applied; act.Fields[core.QueueTextField] != "Wait" || act.Fields[core.QueueEntryField] != qDecision {
+		t.Errorf("decision action = %+v", act)
+	}
 	// Replaying a key answers the recorded result without re-running it.
 	n := q.applies.Load()
 	if w := do(s, "POST", path(qMulti), steer.AccessToken, answer(QueueAnswerRequest{IdemKey: "ok3", Answer: "Scope: api, web\nShip: yes"})); w.Code != 200 || q.applies.Load() != n {

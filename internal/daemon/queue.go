@@ -496,7 +496,7 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []q
 			continue
 		}
 		entries = append(entries, queue.Entry{
-			ID: decisionID(it), Kind: queue.KindDecision,
+			Decision: it.Decision, ID: queue.DecisionID(it), Kind: queue.KindDecision,
 			Session: it.Source, Workgroup: it.Workgroup, Item: it.ID,
 			Title: it.Title, Body: boundRunes(it.Detail, maxQueueBodyRunes), Suggest: it.Suggest,
 			PRs: it.PRs, Links: it.Links, Created: it.Created,

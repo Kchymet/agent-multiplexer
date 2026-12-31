@@ -106,7 +106,7 @@ func TestArchiveCarriesActiveItemsToGlobalInbox(t *testing.T) {
 	if err := db.PutSession(Session{ID: "wg", Agent: "claude"}); err != nil {
 		t.Fatal(err)
 	}
-	open, _ := raiseOK(t, db, "m1", "wg", "wg", items.Raise{Kind: items.KindDecisionNeeded, Title: "pick"}, 1)
+	open, _ := raiseOK(t, db, "m1", "wg", "wg", items.Raise{Kind: items.KindDecisionNeeded, Decision: &items.Decision{Question: "Proceed?", FreeText: true}, Title: "pick"}, 1)
 	acked, _ := raiseOK(t, db, "m2", "wg", "wg", items.Raise{Kind: items.KindRisk, Title: "flaky"}, 2)
 	done, _ := raiseOK(t, db, "m3", "wg", "wg", items.Raise{Kind: items.KindFYI, Title: "noted"}, 3)
 	if _, err := db.UpdateItem(acked.ID, func(it *items.Item) error { it.State = items.StateAcknowledged; it.Unnotified = false; return nil }); err != nil {
@@ -162,7 +162,11 @@ func TestWorkgroupArchiveClosesActiveFYIs(t *testing.T) {
 	// Kept: every other kind and another workgroup's fyi.
 	var kept []items.Item
 	for _, k := range []string{items.KindFollowUp, items.KindRisk, items.KindOutstanding, items.KindDecisionNeeded} {
-		it, _ := raiseOK(t, db, "wg", "wg", items.GlobalInbox(), items.Raise{Kind: k, Title: "kind " + k}, 5)
+		r := items.Raise{Kind: k, Title: "kind " + k}
+		if k == items.KindDecisionNeeded {
+			r.Decision = &items.Decision{Question: "Proceed?", FreeText: true}
+		}
+		it, _ := raiseOK(t, db, "wg", "wg", items.GlobalInbox(), r, 5)
 		kept = append(kept, it)
 	}
 	foreign, _ := raiseOK(t, db, "other", "other", items.GlobalInbox(), items.Raise{Kind: items.KindFYI, Title: "foreign"}, 6)

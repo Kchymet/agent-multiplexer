@@ -107,3 +107,24 @@ func TestIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestDecisionRaiseValidation(t *testing.T) {
+	for _, d := range []*Decision{
+		nil, {FreeText: true}, {Question: "Pick?"}, {Question: "Pick?", Options: []Option{{Label: " "}}},
+		{Question: "Pick?", Options: []Option{{Label: "A"}, {Label: " a "}}},
+		{Question: "Pick?", Recommend: "B", Options: []Option{{Label: "A"}}},
+		{Question: "Pick?", Options: make([]Option, 10)},
+		{Question: "Pick?", Options: []Option{{Label: "A", Description: "foo\x1b"}}},
+	} {
+		if _, err := (Raise{Kind: KindDecisionNeeded, Title: "test", Decision: d}).Validate(); err == nil {
+			t.Errorf("accepted %+v", d)
+		}
+	}
+	if _, err := ValidateDecision(KindFYI, &Decision{Question: "Why?", FreeText: true}); err == nil {
+		t.Fatal("accepted decision on FYI")
+	}
+	got, err := ValidateDecision(KindDecisionNeeded, &Decision{Question: " Pick? ", Options: []Option{{Label: " A ", Description: " ship "}}, Recommend: "A"})
+	if err != nil || !got.FreeText || got.Question != "Pick?" || got.Options[0].Description != "ship" {
+		t.Fatal(got, err)
+	}
+}

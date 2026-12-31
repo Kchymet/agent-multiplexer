@@ -407,13 +407,27 @@ func (m *model) handleMouse(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.archiveSearch != nil || m.form != nil || m.confirm != nil || m.picker != nil {
+	if m.archiveSearch != nil || m.form != nil || m.confirm != nil || m.picker != nil || m.qf != nil {
 		return m, nil
 	}
 	// Layout helpers have startup/tiny-window fallback sizes. Only actual
 	// visible body coordinates can start a gesture or route a wheel. Captured
 	// outside motion/release was already handled by selectionMouse above.
 	if ev.X < 0 || ev.X >= m.w || ev.Y < 1 || ev.Y > min(m.paneRows(), max(0, m.h-3)) {
+		return m, nil
+	}
+	if m.qp.open && ev.X > m.railWidth() && m.qp.confirm == nil && ev.Action == tea.MouseActionPress && ev.Button == tea.MouseButtonLeft {
+		l := m.queueLayout(m.mainWidth(), m.paneRows())
+		row := ev.Y - 1 - len(l.head)
+		if row >= 0 && row < l.avail {
+			row += l.top(m.qp.scroll, m.qp.sel)
+			for i, span := range l.spans {
+				if row >= span[0] && row < span[1] {
+					m.queueSelect(i)
+					return m.handleQueueKey(tea.KeyMsg{Type: tea.KeyEnter})
+				}
+			}
+		}
 		return m, nil
 	}
 	if ev.Action == tea.MouseActionPress && ev.Button == tea.MouseButtonLeft && ev.X >= 0 && ev.X < m.railWidth() {

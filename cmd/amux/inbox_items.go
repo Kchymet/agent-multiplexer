@@ -127,6 +127,7 @@ func printInboxItem(w io.Writer, it queue.InboxItem, now time.Time) {
 	}
 	fmt.Fprintf(w, "  %s  %s  %s%s\n", it.ID, queue.Age(now, it.Updated), oneLine(it.From(), 60), state)
 	fmt.Fprintf(w, "      %s\n", oneLine(it.Title, 160))
+	renderDecision(w, it.Decision)
 	if it.Detail != "" {
 		fmt.Fprintf(w, "      %s\n", oneLine(it.Detail, 200))
 		if len([]rune(strings.TrimSpace(it.Detail))) > 200 || strings.Contains(strings.TrimSpace(it.Detail), "\n") {
@@ -146,7 +147,7 @@ func printInboxItem(w io.Writer, it queue.InboxItem, now time.Time) {
 		fmt.Fprintf(w, "      link: %s\n", oneLine(l, 200))
 	}
 	if it.Entry != "" && items.Active(it.State) {
-		fmt.Fprintf(w, "      answer: amux inbox answer %s <text>\n", it.Entry)
+		fmt.Fprintf(w, "      answer: amux inbox answer %s [text]\n", it.Entry)
 	}
 }
 
@@ -179,13 +180,16 @@ func inboxItemShow(args []string, w io.Writer) error {
 		return nil
 	}
 	renderInboxItemFull(w, it, time.Now())
+	if it.Entry != "" && items.Active(it.State) && interactiveDecision() {
+		return answerDecision(it, w)
+	}
 	return nil
 }
 
 func findInboxItem(o queue.Overview, id string) (queue.InboxItem, bool) {
 	for _, list := range [][]queue.InboxItem{o.Items, o.Closed} {
 		for _, it := range list {
-			if it.ID == id {
+			if it.ID == id || (it.Entry != "" && it.Entry == id) {
 				return it, true
 			}
 		}
@@ -208,6 +212,7 @@ func renderInboxItemFull(w io.Writer, it queue.InboxItem, now time.Time) {
 			fmt.Fprintf(w, "  %s\n", oneLine(line, items.MaxDetailRunes))
 		}
 	}
+	renderDecision(w, it.Decision)
 	block("detail:", it.Detail)
 	if it.DetailOmitted {
 		fmt.Fprintln(w, "\n(detail omitted from this read)")
@@ -217,7 +222,7 @@ func renderInboxItemFull(w io.Writer, it queue.InboxItem, now time.Time) {
 		fmt.Fprintln(w)
 	}
 	for _, pr := range it.PRs {
-		fmt.Fprintf(w, "pr: %s\n", oneLine(pr, items.MaxRefBytes))
+		fmt.Fprintf(w, "pr: %s\n", queue.ReviewPR(pr))
 	}
 	for _, l := range it.Links {
 		fmt.Fprintf(w, "link: %s\n", oneLine(l, items.MaxRefBytes))
@@ -225,7 +230,7 @@ func renderInboxItemFull(w io.Writer, it queue.InboxItem, now time.Time) {
 	if items.Active(it.State) {
 		fmt.Fprintf(w, "\nact: amux inbox ack|resolve|dismiss %s", it.ID)
 		if it.Entry != "" {
-			fmt.Fprintf(w, " · answer: amux inbox answer %s <text>", it.Entry)
+			fmt.Fprintf(w, " · answer: amux inbox answer %s [text]", it.Entry)
 		}
 		fmt.Fprintln(w)
 	}

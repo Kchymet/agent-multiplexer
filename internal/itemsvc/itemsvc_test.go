@@ -51,7 +51,7 @@ func TestRaiseRoutesUpward(t *testing.T) {
 	if err != nil || !created || it.Recipient != "wg1" || it.Workgroup != "wg1" || it.Source != "a1" {
 		t.Fatalf("member raise = %+v created=%v err=%v", it, created, err)
 	}
-	it, _, err = svc.Raise(ctx, "wg1", items.Raise{Kind: items.KindDecisionNeeded, Title: "Ship?"})
+	it, _, err = svc.Raise(ctx, "wg1", items.Raise{Kind: items.KindDecisionNeeded, Decision: &items.Decision{Question: "Proceed?", FreeText: true}, Title: "Ship?"})
 	if err != nil || it.Recipient != items.GlobalInbox() || it.Workgroup != "wg1" {
 		t.Fatalf("coordinator raise = %+v err=%v", it, err)
 	}
@@ -142,7 +142,7 @@ func TestListIsScopedPerActor(t *testing.T) {
 func TestTriageAndEscalation(t *testing.T) {
 	svc, _ := newService(t)
 	ctx := context.Background()
-	it, _, err := svc.Raise(ctx, "a1", items.Raise{Kind: items.KindDecisionNeeded, Title: "Which DB?"})
+	it, _, err := svc.Raise(ctx, "a1", items.Raise{Kind: items.KindDecisionNeeded, Decision: &items.Decision{Question: "Proceed?", FreeText: true}, Title: "Which DB?"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestTriageAndEscalation(t *testing.T) {
 		t.Fatalf("double ack = %v, want InvalidError", err)
 	}
 	up, err := svc.Escalate(ctx, "wg1", it.ID, "needs the user")
-	if err != nil || up.Recipient != items.GlobalInbox() || up.State != items.StateOpen || !up.Unnotified {
+	if err != nil || up.Decision == nil || up.Decision.Question != "Proceed?" || up.Recipient != items.GlobalInbox() || up.State != items.StateOpen || !up.Unnotified {
 		t.Fatalf("escalate = %+v, %v", up, err)
 	}
 	last := up.History[len(up.History)-1]

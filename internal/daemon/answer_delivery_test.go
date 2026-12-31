@@ -195,7 +195,7 @@ func TestAnswerEscalatedDecision(t *testing.T) {
 	d.queueSourcesFn = func() queueSources { return src }
 	rec := &promptRecorder{}
 	d.queuePromptFn = rec.fn
-	act := core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: decisionID(it), core.QueueTextField: "yes"}}
+	act := core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: queue.DecisionID(it), core.QueueTextField: "yes"}}
 	if r := d.handle(context.Background(), act); !r.OK {
 		t.Fatal(r)
 	}
@@ -295,5 +295,44 @@ func TestAnswerHoldReleasedBeforeDelivery(t *testing.T) {
 	history, err := d.answers.Deliveries(list[0].ID)
 	if err != nil || len(history) != 1 || history[0].State != "failed" || history[0].Answer == "" {
 		t.Fatal(history, err)
+	}
+}
+
+func TestDecisionRepeatRaiseRejectsStaleAnswer(t *testing.T) {
+	d := fakeQueueDaemon(t, []core.Session{{ID: "m1"}}, nil, nil, nil, nil)
+	src := d.queueSources()
+	src.inbox = readGlobalInbox
+	d.queueSourcesFn = func() queueSources { return src }
+	rec := &promptRecorder{}
+	d.queuePromptFn = rec.fn
+	raise := func(question string) queue.Entry {
+		it, _, err := d.answers.RaiseItem("m1", "", items.GlobalInbox(), items.Raise{Kind: items.KindDecisionNeeded, Title: "Draft", Decision: &items.Decision{Question: question, FreeText: true}}, time.Now().UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ov := d.queueOverview(nil)
+		if len(ov.Items) != 1 || len(ov.Entries) != 1 || ov.Items[0].Entry != ov.Entries[0].ID || ov.Entries[0].Decision.Question != question || ov.Items[0].ID != it.ID {
+			t.Fatal(ov)
+		}
+		return ov.Entries[0]
+	}
+	old := raise("Publish?")
+	fresh := raise("Revise?")
+	fields := map[string]string{core.QueueTextField: "later", core.QueueEntryField: old.ID}
+	act := core.Action{Action: core.ActionQueueAnswer, Fields: fields}
+	if r := d.handle(context.Background(), act); r.OK {
+		t.Fatal("stale form accepted")
+	}
+	fields[core.QueueEntryField] = fresh.ID
+	if r := d.handle(context.Background(), act); !r.OK {
+		t.Fatal(r)
+	}
+	it, ok, err := d.answers.Item(fresh.Item)
+	if err != nil || !ok || it.Active() || !strings.Contains(it.History[len(it.History)-1].Note, "later") || len(rec.sent) != 0 {
+		t.Fatal(it, err, rec.sent)
+	}
+	processHead(t, d)
+	if len(rec.sent) != 1 || !strings.HasPrefix(rec.sent[0], "m1: ") || !strings.Contains(rec.sent[0], "Revise?") || !strings.Contains(rec.sent[0], "later") {
+		t.Fatal(rec.sent)
 	}
 }

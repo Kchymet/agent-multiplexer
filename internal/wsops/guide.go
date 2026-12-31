@@ -185,6 +185,12 @@ scope (**fyi**) — raise it as a structured item; do not bury it in prose:
       --title "<one line>" [--detail "<context>"] [--pr <repo#n>] [--link <url>] \
       [--suggest "<the next step you recommend>"]
 
+For decision_needed, state the exact --question, give each --option as
+"label: what happens after this choice" and --recommend one label. Link the
+PR or files to review. Use --free-text when only a written answer makes sense.
+For example, ask --question "Publish the draft?" --option "Publish: deploy today"
+--option "Revise: wait for edits" --recommend Revise.
+
 A workgroup member's item goes to its coordinator, anyone else's to the
 global inbox (the cross-workgroup inbox the user works from), and amux wakes the recipient with it — no message
 or polling of your own. Raise one item per distinct thing. Raising the same kind
@@ -695,7 +701,9 @@ for only what you hold, ` + "`--all`" + ` to include closed ones);
 - **Escalate what needs the user or crosses workgroups:**
   ` + "`amux agent escalate <id> --note \"<why>\"`" + ` moves it to the global inbox
   (the overseer's cross-workgroup inbox, which the user works from),
-  recording the hand-off.
+  preserving the question, options and recommendation. Relay the answer
+  to the member. For your own decisions use --question, --option with each
+  outcome and --recommend, or --free-text for an open question.
   Do not escalate what you can resolve.
 - **Raise your own.** At the end of a task, anything the user should act on or
   know after you finish — follow-ups, deliberately out-of-scope work, risks,

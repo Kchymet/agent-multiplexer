@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"amux/internal/core"
+	"amux/internal/items"
 	"github.com/kchymet/agent-multiplexer/harnessproto"
 )
 
@@ -56,8 +57,9 @@ type Question struct {
 
 // Entry is one pending question for the user.
 type Entry struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
+	Decision *items.Decision `json:"decision,omitempty"`
+	ID       string          `json:"id"`
+	Kind     string          `json:"kind"`
 	// Session is the asking session; Workgroup its workgroup root ("" outside
 	// one); SessionTitle its display name.
 	Session      string `json:"session"`

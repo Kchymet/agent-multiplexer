@@ -30,16 +30,17 @@ const QueryItems = "items"
 
 // Item fields.
 const (
-	ItemIDField      = "item"
-	ItemKindField    = "kind"
-	ItemTitleField   = "title"
-	ItemDetailField  = "detail"
-	ItemPRsField     = "prs"   // comma-separated
-	ItemLinksField   = "links" // newline-separated
-	ItemSuggestField = "suggest"
-	ItemStateField   = "state"
-	ItemNoteField    = "note"
-	ItemStatesField  = "states"
+	ItemIDField       = "item"
+	ItemKindField     = "kind"
+	ItemTitleField    = "title"
+	ItemDetailField   = "detail"
+	ItemPRsField      = "prs"   // comma-separated
+	ItemLinksField    = "links" // newline-separated
+	ItemDecisionField = "decision"
+	ItemSuggestField  = "suggest"
+	ItemStateField    = "state"
+	ItemNoteField     = "note"
+	ItemStatesField   = "states"
 	// ItemBoxField narrows a list: ItemBoxRaised (items the caller raised) or
 	// ItemBoxInbox (items it currently receives).
 	ItemBoxField   = "box"

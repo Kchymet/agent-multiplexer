@@ -35,7 +35,8 @@ func TestItemsOverSessionRPC(t *testing.T) {
 		return res
 	}
 	res := call(m1.ID, access.RouteAction, core.ActionRaiseItem, m1.ID, map[string]string{
-		core.ItemKindField: items.KindOutstanding, core.ItemTitleField: "Half the migration", core.ItemLinksField: "https://example.com/a\nhttps://example.com/b",
+		core.ItemKindField: items.KindDecisionNeeded, core.ItemTitleField: "Migration",
+		core.ItemDecisionField: `{"question":"Ship?","options":[{"label":"Yes","description":"Deploy"}],"recommend":"Yes"}`, core.ItemLinksField: "https://example.com/a\nhttps://example.com/b",
 	})
 	if res.Status != sessionrpc.StatusOK {
 		t.Fatalf("raise = %+v", res)
@@ -79,6 +80,9 @@ func TestItemsOverSessionRPC(t *testing.T) {
 	res = call(root.ID, access.RouteAction, core.ActionEscalateItem, root.ID, map[string]string{core.ItemIDField: it.ID, core.ItemNoteField: "needs the user"})
 	if res.Status != sessionrpc.StatusOK || json.Unmarshal(res.Body, &result) != nil || json.Unmarshal(result.Item, &it) != nil || it.Recipient != items.GlobalInbox() {
 		t.Fatalf("escalation = %+v %s", res, res.Body)
+	}
+	if d := it.Decision; d == nil || d.Recommend != "Yes" || d.Question != "Ship?" || len(d.Options) != 1 || !d.FreeText {
+		t.Fatalf("lost decision on escalation: %+v", d)
 	}
 }
 
@@ -127,7 +131,7 @@ func TestItemWakeReachesCoordinator(t *testing.T) {
 func TestArchivedCoordinatorItemsReachGlobalInbox(t *testing.T) {
 	d, _, root, member, _ := prWakeFixture(t)
 	ctx := context.Background()
-	it, _, err := d.items.Raise(ctx, member.ID, items.Raise{Kind: items.KindDecisionNeeded, Title: "Pick a name"})
+	it, _, err := d.items.Raise(ctx, member.ID, items.Raise{Kind: items.KindDecisionNeeded, Decision: &items.Decision{Question: "Proceed?", FreeText: true}, Title: "Pick a name"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,7 +15,7 @@ func TestHostAcknowledgmentIsRecorded(t *testing.T) {
 	svc, res := newService(t)
 	res[items.GlobalInbox()] = access.Resource{ID: items.GlobalInbox(), Role: access.RoleOverseer}
 	ctx := context.Background()
-	it, _, err := svc.Raise(ctx, "wg1", items.Raise{Kind: items.KindDecisionNeeded, Title: "Start the billing rewrite?"})
+	it, _, err := svc.Raise(ctx, "wg1", items.Raise{Kind: items.KindDecisionNeeded, Decision: &items.Decision{Question: "Proceed?", FreeText: true}, Title: "Start the billing rewrite?"})
 	if err != nil || it.Recipient != items.GlobalInbox() {
 		t.Fatalf("raise = %+v, %v", it, err)
 	}

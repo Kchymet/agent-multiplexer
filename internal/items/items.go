@@ -127,12 +127,13 @@ const MaxHistory = 32
 
 // Item is one upward signal. Timestamps are Unix milliseconds.
 type Item struct {
-	ID     string   `json:"id"`
-	Kind   string   `json:"kind"`
-	Title  string   `json:"title"`
-	Detail string   `json:"detail,omitempty"`
-	PRs    []string `json:"prs,omitempty"`   // "owner/repo#n" or "repo#n"
-	Links  []string `json:"links,omitempty"` // http(s) URLs
+	Decision *Decision `json:"decision,omitempty"`
+	ID       string    `json:"id"`
+	Kind     string    `json:"kind"`
+	Title    string    `json:"title"`
+	Detail   string    `json:"detail,omitempty"`
+	PRs      []string  `json:"prs,omitempty"`   // "owner/repo#n" or "repo#n"
+	Links    []string  `json:"links,omitempty"` // http(s) URLs
 	// Suggest is the action the source suggests to the recipient.
 	Suggest string `json:"suggested_action,omitempty"`
 	State   string `json:"state"`
@@ -182,12 +183,13 @@ const (
 
 // Raise is a validated request to raise an item.
 type Raise struct {
-	Kind    string
-	Title   string
-	Detail  string
-	PRs     []string
-	Links   []string
-	Suggest string
+	Decision *Decision
+	Kind     string
+	Title    string
+	Detail   string
+	PRs      []string
+	Links    []string
+	Suggest  string
 }
 
 var prRef = regexp.MustCompile(`^(?:[A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+#[1-9][0-9]{0,9}$`)
@@ -201,6 +203,9 @@ func (r Raise) Validate() (Raise, error) {
 		return Raise{}, fmt.Errorf("unknown kind %q (want one of %s)", r.Kind, strings.Join(Kinds(), ", "))
 	}
 	var err error
+	if out.Decision, err = ValidateDecision(out.Kind, r.Decision); err != nil {
+		return Raise{}, err
+	}
 	if out.Title, err = cleanText("title", r.Title, MaxTitleRunes, false); err != nil {
 		return Raise{}, err
 	}

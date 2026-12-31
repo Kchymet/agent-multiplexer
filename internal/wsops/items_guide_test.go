@@ -15,6 +15,7 @@ func TestMemberGuideRaisesItems(t *testing.T) {
 	for _, want := range []string{
 		"## Raise follow-ups as items",
 		"amux agent raise --kind follow_up|outstanding|decision_needed|risk|fyi",
+		"--question", "--option", "--recommend", "--free-text",
 		"do not bury it in prose",
 		"A workgroup member's item goes to its coordinator, anyone else's to the global inbox",
 		"updates that item instead of adding a duplicate",
@@ -37,7 +38,7 @@ func TestCoordinatorGuideTriagesItems(t *testing.T) {
 	} {
 		flat := strings.Join(strings.Fields(coordinatorGuide(root)), " ")
 		for _, want := range []string{
-			"## Triage upward items",
+			"## Triage upward items", "--question", "--option", "--recommend", "--free-text",
 			"amux agent items show <id>",
 			"amux agent escalate <id> --note \"<why>\"",
 			"Do not escalate what you can resolve",

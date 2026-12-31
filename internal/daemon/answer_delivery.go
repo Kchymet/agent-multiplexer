@@ -21,13 +21,6 @@ import (
 	hp "github.com/kchymet/agent-multiplexer/harnessproto"
 )
 
-func decisionID(it items.Item) string {
-	if it.Revision == 0 && it.Raised <= 1 {
-		return queue.EntryID(queue.KindDecision, it.ID)
-	}
-	return queue.EntryID(queue.KindDecision, it.ID, fmt.Sprint(it.Revision), fmt.Sprint(it.Raised))
-}
-
 func (d *Daemon) answerRecorded(id string) bool {
 	if d.queue.wasAnswered(id, time.Now()) {
 		return true
@@ -135,7 +128,7 @@ func (d *Daemon) acceptAnswer(ctx context.Context, e queue.Entry, f map[string]s
 			if err != nil {
 				return fail("read decision: %v", err)
 			}
-			if !found || decisionID(item) != e.ID {
+			if !found || queue.DecisionID(item) != e.ID {
 				return goneAnswer()
 			}
 			it = &item
@@ -367,7 +360,11 @@ func (d *Daemon) sendAnswer(ctx context.Context, a store.Answer) (string, bool) 
 	}
 	text := a.Text
 	if e.Kind == queue.KindDecision {
-		text = fmt.Sprintf("The user answered decision item %s %q:\n\n%s", e.Item, e.Title, text)
+		ask := e.Title
+		if e.Decision != nil {
+			ask = e.Decision.Question
+		}
+		text = fmt.Sprintf("The user answered decision item %s %q:\n\n%s", e.Item, ask, text)
 	} else {
 		// Re-read only this target. Never wait for another session's
 		// permissions or allow an unrelated selector to take the reply.

@@ -12,6 +12,10 @@ Generated hook forms are best-effort so telemetry never disrupts the agent;
 explicit report and control commands return nonzero when the daemon did not
 confirm the requested operation.
 
+For decision_needed, ask one exact --question. Give each --option as
+"label: what happens next" and --recommend a label. Use --free-text for
+an open question. Escalation preserves the question and choices.
+
 Commands use the private file mailbox from the ordinary sandboxed shell. Keep
 both sandboxes enabled. Discovery grants no cross-session write access. amux
 ls, amux send and amux do from a session are scoped the same way: to the session
@@ -72,17 +76,23 @@ the returned cursor.`,
 				Summary: "raise a structured item upward (member to coordinator, else the global inbox)",
 				Detail: `A member's item goes to its coordinator; a coordinator's (or any session
 outside a workgroup) to the global inbox. Raising the same kind and title again
-while the item is still open updates it instead of adding a duplicate.`,
+while the item is still open updates it instead of adding a duplicate.
+For decision_needed supply --question plus --option or --free-text.
+Explain each outcome and mark the recommended choice with --recommend.`,
 				Flags: []flagSpec{
 					{Name: "kind", Arg: "<kind>", Required: true, Usage: "follow_up | outstanding | decision_needed | risk | fyi"},
 					{Name: "title", Arg: "<text>", Required: true, Usage: "one line"},
 					{Name: "detail", Arg: "<text>", Usage: "context; - reads it from stdin"},
 					{Name: "pr", Arg: "<repo#n>", Repeat: true, Usage: "related pull request"},
 					{Name: "link", Arg: "<url>", Repeat: true, Usage: "related link"},
+					{Name: "question", Arg: "<text>", Usage: "the exact decision to make"},
+					{Name: "option", Arg: "<label[: description]>", Repeat: true, Usage: "a choice and what happens next"},
+					{Name: "recommend", Arg: "<label>", Usage: "preselect this option"},
+					{Name: "free-text", Usage: "ask an open question without options"},
 					{Name: "suggest", Arg: "<text>", Usage: "the next step you recommend"},
 					{Name: "json", Usage: "print the item as JSON"},
 				},
-				Examples: []string{`amux agent raise --kind follow_up --title "flaky e2e test" --pr agent-multiplexer#12 --suggest "quarantine it"`}},
+				Examples: []string{`amux agent raise --kind decision_needed --title "Site copy" --question "Publish the draft?" --option "Publish: deploy today" --option "Revise: hold for edits" --recommend Revise`, `amux agent raise --kind follow_up --title "flaky e2e test" --pr agent-multiplexer#12 --suggest "quarantine it"`}},
 			{Name: "items", Args: "[--raised | --inbox] [--state <s>,... | --all] [--limit n] [--json]",
 				Summary: "list the items you raised or receive; show, ack, dismiss, done, reopen",
 				Detail: `Lists the open and acknowledged items you raised or receive (a coordinator
@@ -156,11 +166,12 @@ done).`,
 					{Name: "json", Short: "j", Usage: "print as JSON (each entry's form included)"},
 				}},
 			{Name: "show", Args: "<entry|item> [--json]", Summary: "show a question, inbox item or saved answer delivery status"},
-			{Name: "answer", Aliases: []string{"reply"}, Args: "<entry> [<text>...] [--choice <label>]... [--allow | --deny] | [--q <n>] --select <label|n>... [--other <text>] [--note <text>]",
+			{Name: "answer", Aliases: []string{"reply"}, Args: "<entry|item> [<text>...] [--choice <label>]... [--allow | --deny] | [--q <n>] --select <label|n>... [--other <text>] [--note <text>]",
 				Summary: "save an answer and clear the entry immediately",
 				Detail: `A question takes --choice <label> (repeat per question, "a|b" for a
 multi-select) or free text; a permission request takes --allow or --deny; a
-goal ask or decision item takes text.
+goal ask or decision item takes text. In a terminal, inbox show or inbox
+answer with just a decision entry or item ID opens its answer prompt.
 
 An agent's structured question (Claude AskUserQuestion, Codex request-user-input)
 also takes the form flags, with every feature of its own dialog: --q starts each
@@ -346,6 +357,7 @@ func doActionSpecs() map[string]*cmdSpec {
 				{Name: core.ItemDetailField, Arg: "<text>", Usage: "context"},
 				{Name: core.ItemPRsField, Arg: "<r#1,r#2>", Usage: "related pull requests"},
 				{Name: core.ItemLinksField, Arg: "<urls>", Usage: "related links, newline-separated"},
+				{Name: core.ItemDecisionField, Arg: "<json>", Usage: "decision question, options, recommend and free_text"},
 				{Name: core.ItemSuggestField, Arg: "<text>", Usage: "the recommended next step"},
 			}},
 		core.ActionItemState: {Args: "<session-id>", Summary: "move an item as a session",
