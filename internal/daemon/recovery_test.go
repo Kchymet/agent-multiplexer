@@ -27,6 +27,8 @@ const pauseLine = `{"type":"assistant","message":{"content":[{"type":"text","tex
 
 func enableRecovery(t *testing.T, d *Daemon) {
 	t.Helper()
+	// HOME alone does not redirect config writes when XDG_CONFIG_HOME is set.
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if err := amuxcfg.Write(map[string]json.RawMessage{"recovery": json.RawMessage(`{"enabled":true}`)}); err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +70,7 @@ func TestRecoveryDisabled(t *testing.T) {
 
 func recoveryFixture(t *testing.T, tail string) (*Daemon, *fakeEngine, store.Session, string) {
 	t.Helper()
+	isolateControl(t)
 	d, eng := steerDaemon(t)
 	fastTyped(d)
 	putSession(t, "member", "claude")
@@ -93,6 +96,15 @@ func recoveryFixture(t *testing.T, tail string) (*Daemon, *fakeEngine, store.Ses
 		t.Fatal(err)
 	}
 	return d, eng, s, path
+}
+
+func TestRecoveryConfigIsolation(t *testing.T) {
+	outer := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", outer)
+	t.Run("opt in", func(t *testing.T) { recoveryFixture(t, pauseLine) })
+	if files, err := os.ReadDir(outer); err != nil || len(files) != 0 {
+		t.Fatalf("changed inherited config directory %v %v", files, err)
+	}
 }
 
 func TestRecoveryLiveAndReload(t *testing.T) {
