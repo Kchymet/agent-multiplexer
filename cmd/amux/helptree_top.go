@@ -74,8 +74,10 @@ puts it back.`,
 			configSpec(),
 			daemonSpec(),
 			{
-				Name: "metrics", Group: groupManage, Args: "[--agent ID | --workgroup ID] [--json]", Summary: "local project metrics for this host store (partial observations)", run: cmdMetrics,
+				Name: "metrics", Group: groupManage, Args: "[--agent ID | --workgroup ID | --dora [--follow-up-days N]] [--json]", Summary: "local project metrics for this host store (partial observations)", run: cmdMetrics,
 				Detail: `Show retained local observations for this store. Use --json for versioned output.
+Use --dora for owner and service delivery. The rolling failure window defaults to 7 days.
+--follow-up-days overrides service and owner windows for this report only.
 Only the local host can read metrics. Missing evidence is shown as ? or null.`,
 			},
 			{Name: "doctor", Group: groupManage, run: func([]string) error { return cmdDoctor() },
@@ -146,6 +148,11 @@ then the table of old spellings and what they are now.`,
 				Detail: `The agent's repos must be within the target workgroup's. With --new or no
 target it moves into a new workgroup of its own limited to its repos.`,
 				Flags: []flagSpec{{Name: "new", Usage: "move into a new workgroup of its own"}},
+			},
+			{
+				Name: "lifecycle", Group: groupMore, Args: "<enroll|show|registry|match|publish|withdraw|export|override> ...", run: cmdLifecycle,
+				Summary: "manage opt-in session types and project handoffs on the authoritative daemon",
+				Detail:  lifecycleHelp,
 			},
 			{
 				Name: "recreate", Group: groupMore, Args: "<id>", run: cmdRecreate,

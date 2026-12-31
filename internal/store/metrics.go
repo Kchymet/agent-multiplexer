@@ -10,6 +10,7 @@ import (
 
 // The store is the tenant boundary. Both incarnation joins are mandatory.
 const metricsSchema = `
+CREATE TABLE IF NOT EXISTS delivery_v1(at INTEGER NOT NULL, fact BLOB NOT NULL, PRIMARY KEY(at,fact)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS project_v1(
  agent TEXT NOT NULL, root TEXT NOT NULL, kind INTEGER NOT NULL,
  at INTEGER NOT NULL, entity INTEGER NOT NULL, value INTEGER NOT NULL,
@@ -54,6 +55,9 @@ func (d *DB) MetricSessions() ([]MetricSession, error) {
 func (d *DB) ExpireMetrics(cut int64) error {
 	return d.writeTx(func(q querier) error {
 		if _, err := q.Exec("UPDATE project_floor SET cutoff=max(cutoff,?) WHERE id=1", cut); err != nil {
+			return err
+		}
+		if _, err := q.Exec("DELETE FROM delivery_v1 WHERE (at,fact) IN (SELECT at,fact FROM delivery_v1 WHERE at<(SELECT cutoff FROM project_floor WHERE id=1) ORDER BY at LIMIT 4096)"); err != nil {
 			return err
 		}
 		_, err := q.Exec("DELETE FROM project_v1 WHERE rowid IN (SELECT rowid FROM project_v1 WHERE at<(SELECT cutoff FROM project_floor WHERE id=1) ORDER BY at LIMIT 4096)")

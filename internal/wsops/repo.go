@@ -93,6 +93,9 @@ func RemoveRepo(name string) error {
 		return fmt.Errorf("repo %q is in use by: %s\n  delete those first (amux rm <id>)",
 			name, strings.Join(users, ", "))
 	}
+	if err := db.CheckProjectRepo(name); err != nil {
+		return err
+	}
 	removeRepoHome(db, name)
 	_ = os.RemoveAll(r.GitDir)
 	return db.DeleteRepo(name)

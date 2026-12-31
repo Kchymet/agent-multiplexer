@@ -80,7 +80,7 @@ type DB struct {
 // version only after their changes have completed successfully.
 const (
 	MinSchemaVersion     = 0
-	CurrentSchemaVersion = 3
+	CurrentSchemaVersion = 4
 )
 
 // SchemaVersionError means the database is outside the range this daemon can
@@ -495,12 +495,15 @@ CREATE TABLE IF NOT EXISTS session_prs (
 	if _, err := q.Exec(metricsSchema); err != nil {
 		return err
 	}
+	if _, err := q.Exec(lifecycleSchema); err != nil {
+		return err
+	}
 	// Covers SessionHeads, so the daemon's per-tick scan reads only this index
 	// instead of every row's overflow pages (archived follows the prompt).
 	if _, err := q.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_heads ON sessions(created, id, root_id, archived)`); err != nil {
 		return err
 	}
-	// Version 3 includes the wrapper promotion below. Do not advertise it
+	// Version 3 introduced wrapper promotion. Version 4 adds lifecycle tables. Do not advertise it
 	// until the data migration has committed successfully.
 	if version < 2 {
 		_, err := q.Exec(`PRAGMA user_version = 2`)
@@ -580,6 +583,9 @@ func (d *DB) Repo(name string) (Repo, bool, error) {
 }
 
 func (d *DB) DeleteRepo(name string) error {
+	if err := d.CheckProjectRepo(name); err != nil {
+		return err
+	}
 	tx, err := d.sql.Begin()
 	if err != nil {
 		return err
@@ -668,11 +674,17 @@ func (d *DB) SetClaudeID(id, claudeID string) error {
 // finished work needs no action. Follow-ups, risks, outstanding work and
 // decisions stay open, labelled by their archived source where they are read.
 func (d *DB) SetArchivedFlag(id string, archived bool, archivedAt int64) error {
+	return d.archiveWithPolicy(id, archived, archivedAt, nil)
+}
+func (d *DB) archiveWithPolicy(id string, archived bool, archivedAt int64, override *RetirementOverride) error {
 	if !archived {
 		_, err := d.sql.Exec(`UPDATE sessions SET archived=?, archived_at=? WHERE id=?`, b2i(archived), archivedAt, id)
 		return err
 	}
 	return d.writeTx(func(q querier) error {
+		if err := retireProject(q, id, override); err != nil {
+			return err
+		}
 		if _, err := q.Exec(`UPDATE sessions SET archived=?, archived_at=? WHERE id=?`, b2i(archived), archivedAt, id); err != nil {
 			return err
 		}

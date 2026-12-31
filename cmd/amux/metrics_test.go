@@ -36,3 +36,29 @@ func TestMetricsCLISeparatesObservedPushesAndCost(t *testing.T) {
 		t.Fatal(string(data), err)
 	}
 }
+
+func TestMetricsDeliveryMissing(t *testing.T) {
+	d := workload.BuildDelivery([]workload.Evidence{{Kind: workload.VerifiedProd, At: 10, Service: 1, Apply: 2, Deployment: 3}}, 1, 20, 7)
+	var b strings.Builder
+	printDelivery(&b, d)
+	for _, want := range []string{"Service 1", "unowned 1", "missing apply lineage 1", "deployments/week ?", "failure fraction ?", "restore  n=0 p50 ?"} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatal(b.String())
+		}
+	}
+	data, err := json.Marshal(d)
+	if err != nil || !strings.Contains(string(data), `"FailureRate":null`) {
+		t.Fatal(string(data), err)
+	}
+}
+
+func TestMetricsWindowDisclosure(t *testing.T) {
+	d := workload.BuildDeliveryWithPolicy([]workload.Evidence{{Kind: workload.VerifiedProd, At: 10, Service: 1, Apply: 2, Deployment: 3}}, 1, 20, workload.WindowPolicy{DefaultDays: 9, WhatIfDays: 7})
+	var b strings.Builder
+	printDelivery(&b, d)
+	for _, want := range []string{"9 day default", "What-if override 7 days", "7d cohort", "release coverage 0/604800000 ms", "1 immature"} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatal(b.String())
+		}
+	}
+}
