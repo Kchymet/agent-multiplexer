@@ -230,6 +230,10 @@ jobs:
           go-version-file: go.mod
       - name: test real Seatbelt boundary
         run: |
+          export AMUX_TEST_GH_STACK="$RUNNER_TEMP/gh-stack"
+          curl -fsSL --retry 3 https://github.com/github/gh-stack/releases/download/v0.3.0/darwin-arm64 -o "$AMUX_TEST_GH_STACK"
+          echo "70c0cb11346ad5d4f97a02a5cf5242052254d1775d356dc0759f035457873850  $AMUX_TEST_GH_STACK" | shasum -a 256 -c -
+          chmod +x "$AMUX_TEST_GH_STACK"
           go test ./internal/panespec \
             -run 'Test(SeatbeltRuntime.*|RuntimeGitObjectGrantIsExactReadOnly|ScopeRejectsSiblingSessionSocket)$' \
             -count=1 -timeout=120s -v

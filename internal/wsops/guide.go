@@ -10,6 +10,7 @@ import (
 	"amux/internal/claudegoal"
 	"amux/internal/core"
 	"amux/internal/hostprep"
+	"amux/internal/skills"
 	"amux/internal/store"
 )
 
@@ -79,7 +80,7 @@ are assigned (the subdirectories here). %s
 - You may commit, fetch, merge, push your assigned branch, and open or update its
   pull request with gh using the host's shared GitHub authentication. These are
   normal sandbox operations; keep the sandbox enabled.
-- You are on branch `+"`%s`"+`. Commit only to this branch. Do not switch to or
+- You are on branch `+"`%s`"+`. Commit only to this branch unless assigned a whole native stack, then only to its assigned layers. Do not switch to or
   commit on the default branch (main/master), and do not push to it.
 
 `+configHomeSection+`
@@ -104,6 +105,7 @@ amux itself.
 
 `+transcriptsSection+`
 ## Keep current with the remote
+For native stacks skip this refresh and follow the stack section below.
 Each repo here is an isolated linked worktree of its remote, and other agents
 may be working the same repo in parallel on their own branches. Before starting,
 and regularly as you work, refresh your branch from the remote — run inside each
@@ -120,35 +122,14 @@ squash-merges PRs, so the extra merge commits never reach the default branch.
 Resolve any conflicts on your branch. This keeps you building on the latest
 remote, not a stale snapshot.
 
-## Stacked PRs
-When your coordinator stacks your work on a predecessor member's branch (related
-targets that change many of the same files), your PR's **base** is that
-predecessor branch and its **head** is still your own assigned branch. Use plain
-`+"`git`"+` and `+"`gh`"+` only — no stacking tools — and keep the same merge-only,
-ordinary-push policy:
-- Stay on your own branch. Get the predecessor's pushed work through `+"`origin`"+`,
-  never from a sibling's worktree, naming the ref explicitly (not the generic
-  refresh above):
-  `+"`git fetch origin +refs/heads/<predecessor-branch>:refs/remotes/origin/<predecessor-branch>`"+`
-  then `+"`git merge --no-edit origin/<predecessor-branch>`"+`. Repeat whenever it
-  moves; it carries the landing branch's updates down to you.
-- Open with `+"`gh pr create --base <predecessor-branch> --head <your-branch>`"+` and
-  start the body with `+"`Stacked on #<parent> — merge that first.`"+`
-- Start only once the predecessor branch is pushed and fetchable from `+"`origin`"+`
-  (`+"`git ls-remote origin <predecessor-branch>`"+` prints it); if it is not yet,
-  tell your coordinator rather than building on the default branch.
-- Stacks land in dependency order, parent before child; never merge your branch
-  into an unmerged predecessor branch. After the parent lands, merge the branch it actually landed on into
-  yours, retarget with `+"`gh pr edit <n> --base <landing-branch>`"+`, and check that
-  `+"`gh pr diff <n>`"+` shows only your change. The create-pr and babysit-pr skills
-  give the details.
-
+`+skills.StackGuide+`
 ## Shipping your work
 When a change is ready for review, use the `+"`create-pr`"+` skill — it encodes this
 project's end-to-end PR flow (commit and push conventions, opening the PR, then
 babysitting it: watching CI, weighing review feedback on its merits, and
 resolving conflicts) so you take a change all the way to merged, not just opened.
 
+Dependent stack layers are unfinished until GitHub retargets them and verification passes.
 The PR lifecycle is: open it (draft only while the work is genuinely still in
 progress) → get CI green → mark it ready with `+"`gh pr ready <n>`"+` and report it
 ready for review, with its URL → keep babysitting (CI, review feedback,
@@ -422,7 +403,7 @@ current direct members (`+"`<member>`"+` is a member id from the roster below).
 - `+"`amux agent done`"+` archives your own workgroup (`+"`%s`"+`), including its direct
   members, only as "Wrapping up this workgroup" allows; never with `+"`--force`"+`.
   It cannot archive a foreign workgroup.
-- Every member commits on its own branch (`+"`%s`"+`) and ships through a
+- Except for an assigned single-owner stack, every member commits on its own branch (`+"`%s`"+`) and ships through a
   pull request; review its authenticated session view and PR evidence, not only
   the member's summary. A member marks its PR ready for review
   (`+"`gh pr ready <n>`"+`) once the code is complete and CI is green, then keeps
@@ -442,7 +423,7 @@ of every PR your members open until it is **merged or closed**:
   and the member's events), not from the member's last word.
 - React to what you see by re-prompting the member
   (`+"`amux send <member> \"…\"`"+`): red CI, a merge
-  conflict, new review comments or changes requested, a PR left draft, or a
+  conflict, new review comments or changes requested, a landing-base PR left draft, or a
   member that went quiet with its PR still open. Tell it what changed and to
   resume babysitting.
 - Never archive a member that still owns an open PR: the archive stops its
@@ -453,49 +434,15 @@ of every PR your members open until it is **merged or closed**:
   PR changes state (docs/pr-watch.md), so you need no polling loop of your own.
 
 ## Stack PRs for related, overlapping targets
-Independent targets get independent PRs against the default branch. When related
-targets would change many of the same files, parallel PRs against the default
-branch conflict with each other on every merge; stack them instead, one member
-and one PR per layer, using native `+"`gh`"+` and `+"`git`"+` only (no stacking tools or
-extensions):
-- **Order the stack** in dependency order, from parent to child, and dispatch
-  the parent first. Start a child's implementation only once its predecessor
-  branch is pushed and fetchable from `+"`origin`"+`
-  (`+"`git ls-remote origin <predecessor-branch>`"+` prints it); never dispatch
-  overlapping work before the shared baseline it builds on exists. Tell each
-  stacked member its explicit **base** — the predecessor member's branch
-  (`+"`%s`"+`) — and **head** — its own branch — plus the
-  predecessor PR number once it exists, and that it opens with
-  `+"`gh pr create --base <predecessor-branch>`"+`, starts the PR body with
-  `+"`Stacked on #<parent> — merge that first.`"+`, and keeps current by fetching the
-  predecessor branch from `+"`origin`"+` by name and merging it into its own branch
-  (never from a sibling worktree, never by switching branches).
-- **Record the stack** in the PR ledger: each PR's base, what it is stacked on,
-  and the landing order. Add `+"`Followed by #<child>`"+` to each parent PR body
-  (`+"`gh pr edit`"+`) so reviewers see the order on GitHub.
-- **Propagate upstream changes** in dependency order, from parent to child:
-  when a parent changes (review fixes, a merge of the landing branch), re-prompt
-  each descendant, parent to child, to merge its predecessor branch, re-run
-  checks and push. The policy
-  stays merge-only with ordinary pushes; no layer ever rewrites pushed history
-  or force-pushes.
-- **Land in dependency order**, parent before child, onto the final target.
-  Tell the user the merge order; a PR
-  whose base is still an unmerged member branch must not be merged — it would
-  land on that branch, not the final target. After a parent lands (this project
-  squash-merges), re-prompt its child to: read the branch the parent actually
-  landed on (`+"`gh pr view <parent> --json state,baseRefName`"+`) and its own
-  current base (`+"`gh pr view <n> --json state,baseRefName`"+`) rather than
-  assuming either; merge that landing branch into its own branch, resolving the
-  combined intent; push normally; retarget with
-  `+"`gh pr edit <n> --base <landing-branch>`"+`; and confirm `+"`gh pr diff <n>`"+`
-  shows only the child's change (its commit list may still show the old parent
-  commits — that is expected; never force-push to hide them).
-- **Never strand descendants.** Do not delete a parent branch while an open PR
-  still targets it (`+"`gh pr list --base <parent-branch>`"+`); retarget the
-  children first. If a child was closed because its base vanished, open a fresh
-  PR from the same head against the landing branch and link the old one.
+For related changes assign each member its own head and name the predecessor
+branch (%s). Record this table in COORDINATION.md alongside the PR ledger.
+Update it after linking and every cascade. Re-prompt owners to verify before
+resuming. A dependent draft is expected until its landing base is verified.
 
+| Member | Repo#PR | Stack # / order | Operator | Base / parent PR | Head / published SHA | Draft or ready | Diff / CI / mergeable / review |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+
+`+skills.StackGuide+`
 `, name, name, root.ID, root.Dir, guideRegenNote, root.ID, root.ID, core.BranchFor(root.ID, "<member>"), core.BranchFor(root.ID, "<predecessor>"))
 	b.WriteString(goalSection(root))
 	b.WriteString("\n")

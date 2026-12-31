@@ -561,6 +561,10 @@ func scope(dir string, tab int, s store.Session, grant access.SessionAccess, git
 	for _, mount := range gitObjects {
 		args = append(args, "--ro-bind", mount.ObjectsHostDir, mount.ObjectsMountDir)
 	}
+	// The namespace starts with a clean HOME and no host XDG_DATA_HOME.
+	if binary := hostStackBinary(); binary != "" {
+		args = append(args, "--ro-bind-try", binary, filepath.Join(home, ".local/share", stackExecutable))
+	}
 	for _, b := range configBinds(tab, s, home) {
 		args = append(args, b...)
 	}

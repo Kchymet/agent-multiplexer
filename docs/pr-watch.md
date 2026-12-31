@@ -22,6 +22,10 @@ with colliding workgroup and member ids, pushes under a different
 `amux/<other-broker>/` namespace. Members created before the broker segment keep
 their stored `amux/<wg>-<member>` branch and are watched exactly as before.
 
+For [native stacks](stacked-prs.md), keep dependent layers draft until
+GitHub retargets and the member verifies the new base, diff and checks.
+Record stack order and the current operator in the coordinator's ledger.
+
 ## Polling
 
 The daemon polls on the host with the host user's own `gh` login (agents hold no

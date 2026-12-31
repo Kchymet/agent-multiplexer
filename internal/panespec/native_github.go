@@ -32,6 +32,18 @@ func publishNativeAlias(parent, name, target string) error {
 	return os.Rename(tmp.Name(), alias)
 }
 
+// GitHub CLI discovers extensions in its data directory, separate from GH_CONFIG_DIR.
+const stackExecutable = "gh/extensions/gh-stack/gh-stack"
+
+func hostStackBinary() string {
+	path := filepath.Join(filepath.Dir(config.DataDir()), stackExecutable)
+	info, err := os.Lstat(path)
+	if !filepath.IsAbs(path) || err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return ""
+	}
+	return path
+}
+
 func publishNativeGitHub(parent string) error {
 	native, err := credentialbroker.NativeGitHub()
 	if err != nil {
@@ -48,6 +60,20 @@ func publishNativeGitHub(parent string) error {
 	}
 	if err := publishNativeAlias(parent, "gh", "amux"); err != nil {
 		return err
+	}
+	// gh enumerates extensions. Give it a private directory so it cannot
+	// enumerate other extensions or read their manifests.
+	if binary := hostStackBinary(); binary != "" {
+		dir := filepath.Dir(filepath.Join(parent, "gh-data", stackExecutable))
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		if err := requireRealDirectory(dir); err != nil {
+			return err
+		}
+		if err := publishNativeAlias(dir, "gh-stack", binary); err != nil {
+			return err
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

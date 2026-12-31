@@ -364,6 +364,14 @@ func scopeSeatbelt(dir string, tab int, s store.Session, grant access.SessionAcc
 			return nil, err
 		}
 	}
+	if binary := hostStackBinary(); binary != "" {
+		if err := policy.grant(filepath.Join(filepath.Dir(tool), "gh-data"), false, true); err != nil {
+			return nil, err
+		}
+		if real, err := filepath.EvalSymlinks(binary); err == nil {
+			policy.grantResolved(binary, real, "literal", false, []string{core.DataDir(), core.StateDir()})
+		}
+	}
 	readOnlyAgent := tab == TabAgent && agent.HarnessFor(s.Agent).Kind() == "codex" && envcompat.Getenv("AMUX_CODEX_SANDBOX") == "read-only"
 	if err := policy.grant(s.Dir, !readOnlyAgent, false); err != nil {
 		return nil, err

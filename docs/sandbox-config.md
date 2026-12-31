@@ -243,6 +243,17 @@ Restart existing agent panes and reopen terminal/editor tabs after installing th
 broker update so they receive its protected helpers, policy and Git configuration.
 Linux/WSL2 retain their existing read-only GitHub configuration sharing.
 
+### Native GitHub stacks
+
+Install `gh extension install github/gh-stack` on the host and reopen panes.
+The extension binary lives under GitHub CLI's data directory
+(`$XDG_DATA_HOME/gh` or `~/.local/share/gh`), separately from its credentials.
+The Linux namespace mounts the executable read-only. On macOS the protected
+`gh` launcher uses a private extension directory for `gh stack` with one
+read-only executable alias. This keeps other host extensions and manifests
+outside the grant. Use `gh stack --help` in the pane to test discovery.
+See [Native GitHub stacks](stacked-prs.md) for requirements and recovery.
+
 ### Checking a macOS pane
 
 Run `amux agent health` or `amux doctor` **inside the affected pane**.

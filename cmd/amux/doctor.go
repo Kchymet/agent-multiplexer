@@ -192,6 +192,8 @@ func cmdDoctor() error {
 		fmt.Printf("              %d repos · %d workgroups · %d agents\n", len(repos), len(roots), agents)
 	}
 
+	reportStacks(ctx, repos, statsOK)
+
 	// Session RPC: the response budget every agent's hooks, credential reads
 	// and actions draw on. Refusals mean agents were (or are) being stalled.
 	if daemonUp {
