@@ -13,7 +13,8 @@ hosts without seeing agents or their work.
 | Launch | Existing behavior | Absent, false, malformed and preseeded enabled settings produce zero metrics activity |
 | Local release | Each tenant daemon or pool covers **all** its agents by default, including standalone sessions, coordinators and members | Isolation, retention, replay and overhead tests pass without a cloud dependency |
 | Consented cloud | Managed domains can compare complete periods across participating hosts | Policy, withdrawal, erasure, small-cohort and offline tests pass across devices before any export |
-| Later extensions | Delivery and reliability trends where evidence exists | Review producer semantics, permissions, privacy and fixtures independently |
+| Typed local views | Follow project outcomes, reviewer feedback and service lifecycle across runtime changes | Validate stable group membership, incarnation boundaries and independent outcome evidence |
+| Delivery extension | Service-level DORA trends where evidence exists | Review deployment and incident producers, permissions, privacy and fixtures independently |
 
 A cloud rollback closes ingestion and leaves local use intact. Revocation,
 deletion and expiry must remain available during rollback. No milestone
@@ -22,7 +23,10 @@ implicitly enables recovery, decision prompts, alerts, probes or deployments.
 ## Design guide
 
 - [UX](ux.md) follows a maintainer from a slow workgroup to withdrawal.
-- [Metrics](metrics.md) defines evidence, counting rules and gaps.
+- [Metrics](metrics.md) defines evidence, counting rules and gaps, including
+  [typed attribution](metrics.md#typed-local-attribution),
+  [review quality](metrics.md#review-quality) and
+  [service delivery](metrics.md#service-lifecycle-and-dora).
 - [API](api.md) separates local queries, policy and aggregate transport.
 - [Privacy and retention](privacy.md) covers consent, storage and deletion.
 

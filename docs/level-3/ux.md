@@ -14,6 +14,9 @@ and retention. Check access before revealing totals.
 ```text
 amux metrics --agent <session> --days 7
 amux metrics --workgroup <root> --days 7 --json
+amux metrics --scope project --id <local-project> --days 30
+amux metrics --scope reviewer --id <local-reviewer> --days 30
+amux metrics --scope service --id <local-service> --days 30
 amux metrics --scope local --days 30
 amux metrics --scope domain --days 7 --compare previous
 ```
@@ -25,6 +28,15 @@ billing evidence. Alongside PR cycle time, show observed CI failures,
 recoveries and still-red episodes. Separate questions awaiting answers from
 accepted answers awaiting delivery. Show interruptions, attempts and verified
 progress side by side. Durations overlap and must never be added together.
+
+Resolve a selected root to its stable group. Mark runtime and owner changes
+on the local timeline and allow inspection of individual attempts. Filter by
+declared agent type. In **Project**, show owner handoffs and acceptance
+separately from completed goals. In **Review**, pair response time with
+outstanding requests, independently verified fixes and evidence gaps.
+Explain why escaped defects belong to changes. Offer no reviewer leaderboard.
+In **Service**, separate lifecycle, deployment and restoration timelines.
+Drop all local selectors before switching to the domain view.
 
 Expose sample size, missing observations and the [definition](metrics.md).
 Render zero only for a measured zero. Distinguish partial windows, stale

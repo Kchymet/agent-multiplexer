@@ -27,6 +27,40 @@ unique transition key, reducer update and cursor together. Replays are
 idempotent. Reorder by source sequence within a bounded window, flag late
 gaps and clock regressions. Never scan transcripts to fill gaps.
 
+## Typed local attribution
+
+Snapshot the following proposed fields from authoritative assignments at
+event time. Keep them in the tenant partition. None is an export dimension.
+
+| Local field | Meaning and counting rule |
+| --- | --- |
+| `agent_type` | Declared work role such as project, owner, reviewer or service. Keep the harness and model separate. Preserve unknown types as unclassified. |
+| `group_id` | Stable logical group across coordinator replacement, restarts and runtime changes. Only an explicit continuity record can carry it forward. Never recycle it. |
+| `project_id`, `owner_id` | Project and accountable owner at the transition. An ownership change starts a new attribution interval. |
+| `reviewer_id` | Explicit reviewer assignment for a review round. Keep separate from the change owner and author. |
+| `service_id` | Service whose lifecycle or deployment is observed. A project may touch several services. |
+
+Keep agent and root incarnations alongside the stable group. Use incarnations
+to fence live writes, authorize access and distinguish attempts. Use the
+stable group only to roll up explicitly linked history. A new runtime does
+not create a second project or complete the old assignment. Never derive
+identity from a display name, branch, GitHub login or prompt. Missing links
+leave the observation in local coverage totals without guessing an owner.
+Count an outcome once at its native scope even when several roles contributed.
+
+## Project outcomes
+
+Follow an explicitly started project through active, blocked, accepted,
+cancelled or superseded states. Require a structured acceptance decision
+from an authorized owner. A goal completion, merged PR or archived group
+alone cannot establish acceptance. Record first acceptance and subsequent
+reopens separately. For projects started in the window, show the fraction
+in accepted state at cutoff over all starts, alongside open, reopened, cancelled
+and superseded counts. Show time to first acceptance, blocked intervals,
+linked PR rework and attributable cost coverage. Count a project spanning
+groups once in the tenant total. Credit each transition to its then-owner
+and show handoffs separately.
+
 ## Pull requests and CI
 
 Consume [prwatch.Change](../../internal/prwatch/prwatch.go) before
@@ -45,6 +79,36 @@ Consume [prwatch.Change](../../internal/prwatch/prwatch.go) before
   and show unresolved or terminated episodes separately. Empty checks never
   imply success. Polling can miss transitions. No commit, rerun or blame
   inference. Never add GitHub calls.
+
+## Review quality
+
+The watcher exposes latest reviews and requests. It cannot reconstruct every
+assignment, finding or resolution. Require structured local events linking a
+review request, reviewer, PR revision, submission and independent disposition.
+Keep finding references local and discard the discussion itself.
+
+- Count one requested round per reviewer and revision. Measure request to
+  first submitted review, outstanding age and requested rounds completed by
+  cutoff. Show cancelled, reassigned and superseded requests separately.
+  Count repeat submissions once. Track time from a new request after changes
+  to re-review. Report self-review separately from independent review.
+- Deduplicate linked findings across rounds. Show independently confirmed
+  findings over adjudicated findings, with rejected, duplicate, disputed
+  and unassessed counts visible. Measure confirmation to verified fix,
+  unresolved age and reopened fixes. Attribute shared findings once in
+  group totals. A dismissal alone does not establish a false positive.
+- For merged changes with a complete follow-up window (proposed 30 days),
+  show changes with a confirmed linked escaped defect over eligible reviewed
+  changes. Require explicit incident or defect attribution. Exclude immature
+  cohorts and report linkage coverage. This is a change-level signal and
+  cannot establish which reviewer could have caught the defect.
+
+**Anti-gaming limits.** Comment volume, speed, approval rate and finding
+counts reward noise, rubber-stamping or selective assignments in isolation.
+Show denominators, unreviewed work, missing evidence and comparable risk
+bands where independently classified. Never rank reviewers, set quotas,
+combine signals into a score or use them to gate merges. Missing independent
+adjudication yields unavailable quality measures, even with many comments.
 
 ## Goals and cost
 
@@ -129,11 +193,33 @@ alerting or automated action follows.
 | Three saved attempts without progress and one escalation | One episode, three attempts, no verified recovery |
 | Restart, reused session ID, missing goal, queue overflow | No cross-incarnation attribution, explicit gaps |
 | Two pools observe a transfer mid-window | Fence former owner or suppress uncertain totals |
+| Same group switches harness and owner, late event from retired writer | One project, two attribution intervals, stale write rejected |
+| Two reviewers on one revision, duplicate submission and shared finding | Two requested rounds, at most two first responses and one group finding |
+| Approval without disposition, defect window still open | Quality and escape rate unavailable |
+| One production rollout, three replicas, two linked incidents | One deployment and at most one failed deployment |
 
-## Future delivery metrics
+## Service lifecycle and DORA
 
-Require separate deployment evidence for production deployment frequency,
-commit-to-production lead time, failed deployments over all deployments and
-failure-to-restoration duration. Define environments, incident linkage and
-rollback semantics before registration. A merge or green CI alone establishes
-none of these. Use synthetic fixtures only.
+Track registration, activation, ownership transfer, suspension, restoration
+and retirement per service. Measure time to first activation, active periods
+and observed interruptions separately from agent uptime. A runtime restart
+is not a service outage. Require explicit service health evidence for impact.
+
+Future read-only deployment and incident producers must identify the service,
+environment, logical rollout, included changes and linked failure locally.
+Define production and rollback policy before counting. Deduplicate replicas,
+retries and repeated incident updates. Exclude staging and aborted rollouts
+that never reached production. Count an independently released rollback as
+a distinct rollout and link remediation to the original failure.
+
+| Service measure | Definition |
+| --- | --- |
+| Deployment frequency | Distinct releases reaching production per covered period, including measured zero periods |
+| Change lead time | Commit time to first production exposure per linked change and service |
+| Change failure rate | Production releases requiring remediation divided by eligible production releases over a fixed, fully observed follow-up window |
+| Failed deployment recovery time | Linked production impairment to verified restoration, with ongoing failures and their ages separate |
+
+Report missing links, partial periods and observation windows. Never infer
+deployment from merge or green CI, or restoration from an agent resume.
+Exercise synthetic fixtures only. Metrics never start a service, probe,
+workflow, deployment or rollback.

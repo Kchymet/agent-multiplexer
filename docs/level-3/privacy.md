@@ -90,6 +90,13 @@ Undo changes through a new audited decision. Erasure itself is irreversible.
 
 ## Storage and expiry
 
+Keep group, project, owner, reviewer, service and incarnation identifiers
+local, including every alias and join table. Expire metrics mappings with
+their last retained use. Stable group continuity grants no additional access.
+Test with distinct canaries for every field, including agent type. Reject
+leakage through request paths, headers, hashes, diagnostics or bucket labels.
+Suppress shared outcomes if any contributing party lacks effective consent.
+
 Proposed defaults are 30 days for tenant-local facts and 90 for local daily
 rollups, with 30 for cloud daily totals. Allow independent whole-day settings
 from 1 through 365 subject to stricter tenant limits. Reject invalid writes.

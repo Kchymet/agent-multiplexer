@@ -8,9 +8,13 @@ Keep current Direct queue, session and event schemas unchanged.
 ## Local reads
 
 `Summary(scope, selector?, startMs, endMs, comparison?)` serves CLI and
-dashboard from the same bounded snapshot. Scope is agent, workgroup, local
-tenant or domain. Resolve local selectors against the authenticated tenant
-and incarnation. Require read permission for the entire requested scope.
+dashboard from the same bounded snapshot. Scope is agent, workgroup,
+project, owner, reviewer, service, local tenant or domain. Resolve local
+selectors against the authenticated tenant and current access to history.
+Use an incarnation for an agent attempt and a stable `group_id` for an
+explicitly linked workgroup history. A local `agent_type` filter selects
+the role recorded at occurrence. Require read permission for the entire
+requested scope. Return unavailable for missing producer evidence.
 Forbid selectors on domain queries. Validate half-open UTC ranges against
 retention. Only the previous equal period is available for comparison.
 
@@ -86,7 +90,8 @@ another. No runtime extension may add fields.
 
 - No IDs of any kind, even hashes or pseudonyms. No free text, labels,
   timestamps, choices, answers, links, raw payloads, tracing tags or custom
-  routing fields. Keep measurement bodies out of logs and diagnostics.
+  routing fields. Never serialize a local selector or type into a domain
+  request. Keep measurement bodies out of logs and diagnostics.
 - Reject wrong shapes, negative, fractional, overflowing or inconsistent
   counts and unapproved layouts. Proposed minimum is five independent
   contributors per disclosed cell, including inferable complements. Check
