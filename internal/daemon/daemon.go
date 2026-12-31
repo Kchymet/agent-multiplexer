@@ -1135,6 +1135,9 @@ func (d *Daemon) serveAuthenticated(ctx context.Context, conn net.Conn, consoleO
 			cl.paneResize(a.PaneID, a.Cols, a.Rows)
 		case core.ActionPaneClose:
 			cl.paneClose(a.PaneID)
+		case LifecycleAction:
+			// Reserved to this authenticated host stream, outside generic dispatch.
+			cl.send(d.lifecycleAction(clientCtx, a))
 		case core.ActionQuery:
 			d.query(accountCtx, cl, a)
 		default:

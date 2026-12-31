@@ -24,7 +24,7 @@ manage:
   version  print CLI, daemon and database versions and compatibility
   help     help for amux or a command (help agent, help api, help --all)
 
-more: rename · unarchive · rm · move · recreate · top · refresh · licenses
+more: rename · unarchive · rm · move · lifecycle · recreate · top · refresh · licenses
 agents: amux help agent   scripting: amux help api
 
 flags:

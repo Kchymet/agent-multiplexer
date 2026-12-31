@@ -1,0 +1,177 @@
+# Typed work and service handoff
+
+## Decision and boundaries
+
+A service outlives a project. Keep requirements and implementation decisions available to the people and agents operating it. Give the maintainer a reliable answer to “who accepted these exact artifacts and changes?” before a team goes away.
+
+This slice adds optional metadata, generated instructions, an ordered service registry, a scoped decision journal and a retirement check. It enrolls **nothing by default**. No discovery-based typing, owner creation, AI certification, monitoring, scheduled work, review posting, merge, deployment, repository writes or grant expansion. Existing goal behavior and opt-in interruption recovery stay independent.
+
+A workgroup type belongs to its coordinator row. A member can have a separate session type. The type follows the session incarnation across runtime restarts. It confers no authorization. The following instructions replace ordinary coordinator completion guidance on the next launch.
+
+| Type | Enrollment | Job and lifetime |
+| --- | --- | --- |
+| [git-event-reviewer](../internal/wsops/templates/reviewer.md) | Workgroup or member | Review a supplied change at a precise SHA, report evidence, then wait for the next request. |
+| [living-project](../internal/wsops/templates/project.md) | Goal-capable workgroup | Maintain a living outcome through changes, verification and handoff. Codex native goal or Claude goal hooks. |
+| [owner-operator](../internal/wsops/templates/owner.md) | Workgroup or member | Long-lived service stewardship. Check inherited knowledge, artifacts and implementation, accept or withhold signoff. |
+
+Use a separate durable workgroup for each owner or its supervising team. A member remains subject to its parent’s permissions and lifetime. No project may satisfy its own handoff via its members. Keep service identity independent of a mutable display name, session ID or pool owner.
+
+## Deployment and access
+
+The authoritative amux daemon owns the SQLite database on a workstation, personal pool machine or cloud provider host. Use an authenticated operator shell and the host CLI there, including on remote hosts. Enroll existing sessions after placement. Owner acceptance uses the enrolled session's private mailbox on that daemon. All three types use the same paths in each placement. There is no distributed registry, remote management verb, cross-daemon signoff or automatic replication. A project and its enrolled accepting owners must share an authority. Preserve that database and its credential boundary when recovering a host.
+
+The Direct and provider creation maps cannot enroll sessions. Inventory and Harness wire formats are unchanged. Remote archive goes through the same store check (`internal/direct/actions.go`, `internal/provider/sessions.go`, `internal/hostbackend/hostbackend.go`). Harness machine pool scheduling and cloud grants still determine placement and remote access. Neither implies service ownership. An operator on the authority is trusted as a maintainer. The host stream proves an access grant, not a named human. A future delegated transport needs explicit capabilities, verified principals, replay protection, redacted responses and version negotiation.
+
+| Caller | Allowed here |
+| --- | --- |
+| Authenticated host | Enroll, replace or inspect rules, inspect state, export scoped answers, publish or withdraw evidence, explicitly override. Cannot submit a session acceptance by claiming an owner ID. |
+| Assigned active owner session | Accept both artifacts and changes for its own group/service on an exact current revision. |
+| Project coordinator and members | Existing scoped coordination, raising decisions and normal archive requests. |
+| Other sessions, Direct and provider clients | Existing grants only. No lifecycle management or export. |
+
+Management and approval use disjoint verbs. A typed owner still needs the live repository grant (and member assignment where applicable). The daemon checks the current credential under session admission, derives the subject and resolves it to the incarnation pinned by the registry. A restored or replaced owner must sign again. Rebind a replacement explicitly. Item state, free text, operator prompts, labels and CI success cannot sign.
+
+## Operator walkthrough
+
+**Privacy before enrollment.** Living projects permanently retain scoped inbox decision answers, including free text, in the host database and its backups. Records survive successful delivery, normal answer pruning, archive and session deletion. Do not enroll where this retention is inappropriate. Keep secrets out. Limit host and backup access. Export only to authorized readers. Review disclosure and reference sensitive evidence by access-controlled links before opening a docs PR. Never send content or identities to metrics.
+
+Use fixed nonempty tracked repo grants for the project. The default empty creation selection means all tracked and must be narrowed first. Check existing members fit. No membership moves across the project boundary or later grant changes. New members use the same grant ceiling. Use another project for a different scope. Enrollment is immutable, works on existing rows and starts no runtime.
+
+```sh
+amux lifecycle enroll "$reviewer" git-event-reviewer
+amux lifecycle enroll "$operator" owner-operator
+amux lifecycle enroll "$project" living-project --retain-decisions
+amux lifecycle registry --replace < services.json
+amux lifecycle registry
+amux lifecycle match harness backend/session/store.go
+amux lifecycle show "$project"
+```
+
+Example services.json for an existing owner whose actual ID is abc123. Use stable lowercase group and service slugs. Each pair names exactly one owner. Repeat a pair for several paths or repos. Import is atomic and limited to 256 rules and 64 KiB. Match normalized repo-relative paths with Go path.Match globs, last match wins. A lone * is a repository catch-all. No negation or recursive globstar syntax. Matching is for routing. **Every service in every granted repo must sign**, even if no path matched. An uncovered repo or missing, inactive, ungranted or internal owner blocks publication and normal retirement.
+
+```json
+[
+  {"repo":"harness","pattern":"*","group":"harness","service":"web","owner":"abc123"},
+  {"repo":"harness","pattern":"backend/*","group":"harness","service":"api","owner":"abc123"}
+]
+```
+
+Withdraw before revising any published work. Freeze the candidate, verify the actual merged artifacts and changes on the authoritative repositories, then publish a complete replacement against the current revision from show. Each repo must have one full lowercase Git object ID in each map. Use immutable manifests at those commits for multiple PRs. Supply the current journal cursor from show and durable references for both decision views, completed attribution and rationale, merged docs, operations and transferred work. Example evidence.json uses illustrative SHAs.
+
+```json
+{
+  "artifacts":{"harness":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+  "changes":{"harness":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+  "mergedDocs":"kb/harness/index.md#merged",
+  "curated":"kb/harness/decisions.md",
+  "fullLog":"kb/harness/log.md",
+  "through":0,
+  "attribution":"kb/harness/log.md#key-decision-evidence",
+  "runbooks":"kb/harness/runbooks/",
+  "alerts":"kb/harness/operations.md#alerts",
+  "dashboards":"kb/harness/operations.md#dashboards",
+  "followUps":"kb/harness/tickets.md"
+}
+```
+
+```sh
+amux lifecycle publish "$project" "$current_revision" < evidence.json
+amux lifecycle show "$project"
+# In the assigned owner's session after reviewing the host snapshot and evidence
+amux agent accept-handoff "$project" harness web "$published_revision"
+amux agent accept-handoff "$project" harness api "$published_revision"
+# On the host after normal checks and confirmation
+amux archive "$project"
+```
+
+The maintainer supplies the trusted show snapshot to each owner through an authorized channel. Verify the exact commits, linked contents, log cursor and signoff scope before accepting. Withhold on disagreement and raise the problems. Use `amux lifecycle withdraw "$project" "$published_revision"` before changes, then read the new revision. Each publication gets a fresh digest with a random nonce even for identical content. Publication history is immutable. Republish, withdrawal, registry replacement, newly recorded decisions and project restoration invalidate live approvals. Owner eligibility is rechecked at use. The database enforces exact revisions, complete fields, scope and signatures. The maintainer and owners attest facts outside it, including whether SHAs remain current, docs merged, tests passed and links resolve. No live Git or monitoring lookup runs here. Unreported external changes cannot be detected by this slice.
+
+The exceptional host command `amux lifecycle override "$project" "$current_revision" "incident ticket and reason"` archives that project once, records the revision, time and reason, and preserves the ordinary open-PR guard. It works even if no eligible owners remain. The authority is the authenticated host, without personal attribution. No generic force flag, toggle, delete, kill or agent self-completion can override. Delete a project only after archive. Restoration starts a new handoff cycle.
+
+## Decision journal and service KB
+
+For an enrolled project, #362 structured decision items and legacy decision_needed items bind to source and project incarnations at raise. During #361 SaveAnswer, the same SQLite transaction that checks and closes the live item appends the accepted answer once by inbox entry ID. A reopen or new revision has a new entry ID. Retry, delivery failure and settlement never append again. Sequence numbers establish commit order independent of wall-clock changes. Each record has a permanent random 128-bit ID. Keep that ID across exports and KB moves. Scope follows verified project and source binding, never the delivery target. Missing or ambiguous historic bindings, unrelated questions, permission requests and answers before enrollment are excluded. No backfill from truncated history.
+
+Use `amux lifecycle export "$log_id" 0` with the logId from show. Pass the returned next value as the next cursor until there is no record. Save the log ID securely before deletion. The host-only evidence reference joins to the inbox entry and retained snapshot, original item, revision, raise count, time, question, options, recommendation, answer, source, PRs and discussions. An authenticated answering client does not identify a human. The raiser is not necessarily the decider. Unknown actor, rationale and approvers stay unknown until verified. Never infer approval from the answer. No automatic repository write. Use approved PRs to incorporate records, reconcile IDs idempotently and append linked completion evidence.
+
+Keep two views in **both** proposal formats below. Move both intact to the service knowledge base. Use a restricted durable log location if access differs. Preserve stable IDs, ACLs and redirects. A public summary can point to restricted evidence without copying private text.
+
+- `services/<group>/<service>/index.md` holds purpose, owners, SLOs, dependencies, current architecture and project links.
+- `decisions/index.md` is curated. Consolidate, summarize or drop minor and superseded entries here. Link every retained conclusion to the full IDs.
+- `decisions/log/<event-id>` is complete, append-only and never rewritten or deleted. Store what, when, why, verified human or agent decision maker, approvers, alternatives, inbox evidence, PR and discussion links. Add corrections, supersessions and reversals as new events pointing to predecessors. Include offline decisions and linked provenance completions via PR.
+- `adrs/`, `runbooks/`, `operations/` and `follow-ups/` contain architectural decisions, superseded links, rollback, on-call procedures, alerts, dashboards, tickets and accepting owners. Retain a pointer in the former project location.
+
+## Coordinator specification
+
+A project is a living set of requirements, design, plan, code and tests with an explicit definition of done. Any can change as evidence arrives. Revisit requirements after a failed test or change the design after review. No phase pipeline governs thought or forces a proposal on routine work. Only change management follows **PR → CI → merge → pipeline**. Delegate repository changes to granted members, keep the PR ledger current and follow normal review and merge policy. Pause, resume, replace or complete a goal independently from retirement.
+
+Assess blast radius, cross-service impact, irreversibility and new external, security or operational surfaces. A routine local reversible fix needs a good PR and updated docs. Use one page for bounded work needing alignment. Escalate material impact, ambiguity, new trust boundaries or difficult rollback to a maintainer and affected owners with a single unified document. Reassess when scope changes.
+
+### Lightweight one-page template
+
+1. Name the user, problem, business value, outcome, success measure, scope and affected owners.
+2. List mutable requirements, design, alternatives, plan, code links, tests, rollout, risks, rollback and definition of done.
+3. **Curated decisions** summarize, consolidate or omit minor and superseded conclusions with links to full IDs.
+4. **Complete append-only log** records ID, what, when, why, human or agent and verified attribution, approvers, alternatives, inbox, PR and discussion links. Never rewrite or delete. Link predecessors in new supersession or reversal entries. Complete key attribution and rationale through linked entries before signoff.
+5. Track the sunset checklist and stable KB destinations for both intact views.
+
+### Unified URD/spec template for larger work (BRD + PRD + TDD)
+
+| Section | Maintained content |
+| --- | --- |
+| Business case | Problem, beneficiaries, cost of inaction, options, expected value, constraints and stakeholders |
+| Requirements and success | User journeys, scope, exclusions, functional and nonfunctional requirements, metrics, baseline, targets and explicit DoD |
+| Design | Interfaces, data, permissions, alternatives, service dependencies and migration |
+| Plan and code | Milestones, owners, PR ledger, verified SHAs, dependencies and escalation |
+| Tests | Requirements traceability, negative cases, integration, failure injection, acceptance and production validation |
+| Rollout and risks | Blast radius, reversible stages, new surfaces, observability, stop conditions, rollback and follow-ups |
+| Curated decisions | Consolidate, summarize or omit minor or superseded decisions, linking full IDs |
+| Complete append-only log | Record ID, what, when, why, verified human or agent actor, approvers, alternatives, inbox, PR and discussion links. Never rewrite or delete. Append supersessions or reversals with predecessor IDs. Require linked attribution and rationale completion for key decisions before signoff. |
+| Sunset | Checklist below, signoff matrix and permanent KB links to both intact views |
+
+### Definition of done and sunset checklist
+
+- Verify the stated outcome and acceptance tests. Resolve or explicitly transfer remaining risks, duties and follow-ups to named accepting owners.
+- Merge service KB docs, ADRs, superseded links, both intact decision views and verified attribution and rationale for every key decision. Check stable links and access.
+- Validate runbooks and rollback, alerts **and** dashboards. Verify owning teams can operate the change.
+- Confirm exact artifact and change SHAs, log position and affected service matrix. Obtain every owner's explicit current acceptance of **both artifacts and changes**. Reapprove on change.
+- Confirm normal PR closure and retirement authorization. Archive the project. Keep owners active.
+
+## Proposed service groups and workgroup map
+
+Pending maintainer decision it-61dd629f. These are planning labels only. No registry seed, retyping, grants or sessions are created.
+
+| Stable group proposal | Scope |
+| --- | --- |
+| harness | Harness backend and web, including their integration contract |
+| harness-android | Android client |
+| manifest | Manifest, pipeline-engine and Terraform provider |
+| infra | Infrastructure and GCP |
+| marketing | Marketing site |
+| amux | Multiplexer, CLI and daemon |
+
+| Workgroup | Interpretation and interface |
+| --- | --- |
+| d1a693 | This lifecycle design and rollout project. Keep policy separate from operational ownership. |
+| 5eaa99 | [L3 roadmap](level-3/README.md), project. Aggregate project outcomes, owner application lifecycle and DORA, reviewer quality by type. No identity, event IDs, paths or content exported. |
+| 401163 | Archived recovery project. [#365](https://github.com/Kchymet/agent-multiplexer/pull/365) is opt-in interruption recovery, not a scheduler. |
+| e1fd02 | [#362](https://github.com/Kchymet/agent-multiplexer/pull/362) decision project. Structured items are advisory. Integrate [#361](https://github.com/Kchymet/agent-multiplexer/pull/361) saved answers from 01f5af at acceptance. |
+| 67ece6 | [Native stacks](stacked-prs.md) project. Use `gh stack submit --auto` for stacks under the stacking policy. Ordering and retargeting never establish signoff. |
+| 06f487 | Production review project. Future AI approvers are reviewers. See [review policy work](https://github.com/Kchymet/pipeline-engine/pull/295) and independence requirements below. |
+| f9708f | Project candidate spanning [merge evidence](https://github.com/Kchymet/pipeline-engine/pull/300) and [export verification](https://github.com/gwynlith/infra/pull/21). |
+| 212920 | Infrastructure project candidate based on [exports](https://github.com/gwynlith/infra/pull/15) and [monitoring](https://github.com/gwynlith/infra/pull/16). |
+
+## Future operation, outside this slice
+
+- **Reviewer triggers.** Authenticate Git push, PR open/update, CI transitions and review requests. Resolve repo and exact head against trusted Git data, match affected paths on both sides of renames, debounce by installation, delivery ID and SHA, and persist bounded retries. Supersede stale work. Recheck head and policy before publishing a comment, risk finding, change request or approval. Start read-only. Require separate least-privilege grants and explicit policy for each outward action.
+- **Independent production review.** Require two independent human or AI approvers. Canonicalize controller, author, pusher, delegate and agent identities across restarts. Exclude conflicts and shared controllers. Bind evaluations to exact reviewed SHA and verified merge, matrix ID and version, content digest excluding mutable labels, independent approval receipt digest, independent criteria and evaluation IDs. Re-evaluate changed content or identity. The certifier is undecided (it-d89f0707). Service handoff receipts do not certify a production merge.
+- **Project supervision.** Continue goals through the runtime's supported mechanisms. Future durable checkpoints can reconcile pending PRs and requirements at wake-up. Respect pauses, budgets, explicit stops and operator decisions. Keep stack order independent of approvals.
+- **Owner duties.** Future authorized schedules and incident, deploy, SLO and product events can initiate triage, health checks, dependency review, postmortems, release validation and product follow-ups. Use bounded queues, explicit on-call ownership, deduplication and escalation. Build on opt-in interruption recovery for interrupted work. Recovery supplies neither cron nor new duties. Propose remediation only through change management.
+
+## Storage, rollout and verification
+
+Schema 4 adds separate tables keyed by session incarnation and a durable random journal ID. Empty enrollment preserves existing behavior. Archive commits the retirement check, archive timestamp and item carryover in one SQLite writer transaction. Direct dispatch commits a guarded project archive before stopping engines. Self-completion keeps the existing receipt-before-shutdown path. The store rejects unchecked project archive transitions. Registry replacement invalidates active publications conservatively. Registry pins, evidence versions, override audit and journal data are durable host records. Current acceptance rows are live authorization state and can be invalidated. Archive, restore and reuse of a short ID must never resurrect an acceptance.
+
+Back up the database and secure the backup before upgrading. Upgrade the authoritative daemon first. A previous binary cannot safely open schema 4. Roll back by restoring the matching pre-upgrade database and binary offline after reconciling newer records and grants. For a behavioral rollback stop enrolling, preserve the journal, and retire existing projects normally. Test on isolated authorities before broader enrollment. Risks include retaining private answers, missed external changes, stale owner bindings, accidental over-broad registry replacement and unavailable owners. Mitigate with consent, evidence freeze and withdrawal, scoped exports, explicit rebind and exceptional audited override.
+
+Verify migration and legacy absence, reopen, fixed scopes, competing publications, owner identity reuse, denials without runtime effects, toggle/force/delete, self-completion receipts, host versus mailbox permissions, retries and journal durability. On each deployment enroll an existing test session on its authority, compare show before and after restart, check a remote archive denial, then collect signoff and verify the normal archive response. No external service, owner or scheduler should appear from enrollment.

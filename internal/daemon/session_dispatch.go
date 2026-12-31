@@ -99,6 +99,26 @@ func (r *sessionRuntime) dispatch(ctx context.Context, request sessionrpc.Dispat
 			// Blocks by design: never under the admission locks below.
 			return r.dispatchWait(ctx, request.Principal, req, action)
 		}
+		if req.Route == access.RouteAction && req.Verb == core.ActionHandoff {
+			release := r.d.admitSession(request.Principal.SubjectID)
+			defer release()
+			if denied, ok := r.admissionCheck(ctx, request.Principal, req); !ok {
+				return denied, nil
+			}
+			if req.ID != request.Principal.SubjectID {
+				return rpcDenied("access_denied"), nil
+			}
+			db, err := store.Open()
+			if err != nil {
+				return rpcFailed("store_unavailable"), nil
+			}
+			defer db.Close()
+			f := req.Fields
+			if err := db.AcceptHandoff(request.Principal.SubjectID, f["project"], f["group"], f["service"], f["revision"]); err != nil {
+				return rpcDenied("handoff_not_current_or_not_assigned"), nil
+			}
+			return r.actionResult(ok())
+		}
 		if isItemOperation(req) {
 			// Item verbs act only as the caller and take only its (and, for a
 			// raise, its workgroup root's) session locks (items.go).

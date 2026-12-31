@@ -1,6 +1,7 @@
 package wsops
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 	"time"
@@ -14,6 +15,27 @@ import (
 	"amux/internal/store"
 )
 
+//go:embed templates/project.md
+var projectGuide string
+
+//go:embed templates/owner.md
+var ownerGuide string
+
+//go:embed templates/reviewer.md
+var reviewerGuide string
+
+func lifecycleGuide(kind string) string {
+	switch kind {
+	case store.Project:
+		return projectGuide
+	case store.Operator:
+		return ownerGuide
+	case store.Reviewer:
+		return reviewerGuide
+	}
+	return ""
+}
+
 // writeGuide drops the sandbox guide into a session's directory (its cwd): the
 // file the harness reads on launch — CLAUDE.md for Claude Code, AGENTS.md for
 // others (agent.Harness.GuideFile). Which guide depends on the session's role:
@@ -25,18 +47,33 @@ import (
 // after its scope, its workgroup, or the inventory changes. The dir is not a git
 // repo, so this never dirties a worktree.
 func writeGuide(root *hostprep.Root, s store.Session) error {
-	var guide string
+	var guide, extra string
+	if s.ID != "" && (s.Role() == store.RoleCoordinator || s.Role() == store.RoleAgent) {
+		db, err := store.OpenReadOnly()
+		if err != nil {
+			return err
+		}
+		kind, err := db.LifecycleKind(s.ID)
+		db.Close()
+		if err != nil {
+			return err
+		}
+		extra = lifecycleGuide(kind)
+	}
 	switch s.Role() {
 	case store.RoleConsole:
 		guide = consoleGuide(s)
 	case store.RoleOverseer:
 		guide = overseerGuide(s)
 	case store.RoleCoordinator:
-		guide = coordinatorGuide(s)
+		guide = coordinatorGuideWithTemplate(s, extra)
 	case store.RoleRepo:
 		guide = repoGuide(s)
 	default:
 		guide = memberGuide(s)
+	}
+	if extra != "" && s.Role() == store.RoleAgent {
+		guide += "\n## Lifecycle (takes precedence over ordinary completion instructions)\n" + extra
 	}
 	rel, err := root.Rel(agent.HarnessFor(s.Agent).GuideFile(s.Dir))
 	if err != nil {
@@ -337,7 +374,8 @@ coordinator goal ask and decision item, in one place. For "what needs me?" or
 // operating vocabulary it teaches is exactly what the coordinator's mailbox
 // grant authorizes (access.Policy: same-root add-agent, steering/starting/
 // renaming/archiving current direct members) — nothing host-only is advertised.
-func coordinatorGuide(root store.Session) string {
+func coordinatorGuide(root store.Session) string { return coordinatorGuideWithTemplate(root, "") }
+func coordinatorGuideWithTemplate(root store.Session, extra string) string {
 	var b strings.Builder
 	name := root.Display()
 	fmt.Fprintf(&b, `# amux workgroup coordinator — %s
@@ -450,7 +488,10 @@ resuming. A dependent draft is expected until its landing base is verified.
 	b.WriteString("\n")
 	b.WriteString(itemsTriageSection(root))
 	b.WriteString("\n")
-	b.WriteString(completionSection(root))
+	if extra == "" {
+		extra = completionSection(root)
+	}
+	b.WriteString(extra)
 	b.WriteString("\n")
 	b.WriteString(membersSection(root))
 	b.WriteString("\n")

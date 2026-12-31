@@ -69,6 +69,16 @@ func cmdAgent(args []string) error {
 		// Block on the daemon's state broadcast until a session (a member, for
 		// a coordinator) changes: the event-driven alternative to polling.
 		return cmdAgentWait(args[1:])
+	case "accept-handoff":
+		if len(args) != 5 {
+			return fmt.Errorf("expected project, group, service and revision")
+		}
+		id, err := selfAgentID(nil, loadAgentSessionContext)
+		if err != nil {
+			return err
+		}
+		_, err = restrictedAction(core.Action{Action: core.ActionHandoff, ID: id, Fields: map[string]string{"project": args[1], "group": args[2], "service": args[3], "revision": args[4]}})
+		return err
 	case "raise":
 		// Upward signals: a structured follow-up / outstanding / decision /
 		// risk / fyi item to the caller's coordinator (or the global inbox).

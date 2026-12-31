@@ -136,6 +136,8 @@ func validateSessionAction(req access.Request) error {
 			return err
 		}
 		return validateSessionSteer(req.Fields)
+	case core.ActionHandoff:
+		return joinValidation(requireID(), noTarget(), fields("project", "group", "service", "revision"), requireField(req.Fields, "project"), requireField(req.Fields, "group"), requireField(req.Fields, "service"), requireField(req.Fields, "revision"))
 	case core.ActionRename:
 		return joinValidation(requireID(), noTarget(), fields("name"), requireField(req.Fields, "name"))
 	case core.ActionMove:

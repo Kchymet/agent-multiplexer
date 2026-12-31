@@ -77,6 +77,9 @@ func (d *DB) SaveAnswer(a Answer, decision *items.Item, note string) error {
 		if !found || decision == nil || it.Kind != items.KindDecisionNeeded || !it.Active() || !items.IsGlobalInbox(it.Recipient) || it.Source != e.Session || it.Revision != decision.Revision || it.Raised != decision.Raised || it.Updated != decision.Updated {
 			return ErrDecisionGone
 		}
+		if err := appendDecision(q, a, it); err != nil {
+			return err
+		}
 		it.State, it.Closed, it.Updated, it.Unnotified = items.StateDone, a.Accepted, a.Accepted, false
 		it.AddEvent(items.Event{At: a.Accepted, By: items.GlobalInbox(), Host: true, Action: items.EventDone, Note: note})
 		return putItem(q, it)

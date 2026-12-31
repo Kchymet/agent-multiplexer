@@ -100,6 +100,11 @@ func (d *DB) setCoordinatorGrants(coordinatorID string, repos []string, all bool
 	if rootID != "" || scope == ScopeRepo {
 		return fmt.Errorf("session %q is not a coordinator", coordinatorID)
 	}
+	if v, _, err := lifecycle(tx, coordinatorID); err != nil {
+		return err
+	} else if v.Kind == Project {
+		return fmt.Errorf("project grants are fixed")
+	}
 	for _, repo := range repos {
 		var exists int
 		if err := tx.QueryRow(`SELECT 1 FROM repos WHERE name=?`, repo).Scan(&exists); err != nil {
@@ -108,6 +113,11 @@ func (d *DB) setCoordinatorGrants(coordinatorID string, repos []string, all bool
 			}
 			return err
 		}
+	}
+	// An owner that loses and later regains a grant must review again.
+	if _, err := tx.Exec(`DELETE FROM handoff_acceptances WHERE token IN (SELECT incarnation FROM sessions WHERE id=? OR root_id=?)
+ AND project IN (SELECT token FROM lifecycle WHERE retired=0)`, coordinatorID, coordinatorID); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM coordinator_repo_grants WHERE coordinator_id=?`, coordinatorID); err != nil {
 		return err

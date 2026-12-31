@@ -49,6 +49,7 @@ var rules = map[Route]map[string]Rule{
 	RouteAction: {
 		core.ActionStart:       {Scope: ScopeWorkgroup, Overseer: true},
 		core.ActionSteer:       {Scope: ScopeWorkgroup, Overseer: true, Allow: allowSteer},
+		core.ActionHandoff:     {Scope: ScopeWorkgroup, Allow: allowSelfItem},
 		core.ActionRename:      {Scope: ScopeWorkgroup},
 		core.ActionSetArchived: {Scope: ScopeWorkgroup, Console: true, Overseer: true, Allow: allowArchive},
 		core.ActionAddAgent:    {Scope: ScopeWorkgroup, Console: true, Allow: allowAddAgent},
