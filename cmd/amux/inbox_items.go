@@ -147,7 +147,7 @@ func printInboxItem(w io.Writer, it queue.InboxItem, now time.Time) {
 		fmt.Fprintf(w, "      link: %s\n", oneLine(l, 200))
 	}
 	if it.Entry != "" && items.Active(it.State) {
-		fmt.Fprintf(w, "      answer: amux inbox answer %s [text]\n", it.Entry)
+		fmt.Fprintf(w, "      answer: amux inbox answer %s <text>\n", it.Entry)
 	}
 }
 
@@ -180,7 +180,7 @@ func inboxItemShow(args []string, w io.Writer) error {
 		return nil
 	}
 	renderInboxItemFull(w, it, time.Now())
-	if it.Entry != "" && items.Active(it.State) && interactiveDecision() {
+	if it.Entry != "" && items.Active(it.State) && interactiveDecision(o) {
 		return answerDecision(it, w)
 	}
 	return nil
@@ -222,7 +222,7 @@ func renderInboxItemFull(w io.Writer, it queue.InboxItem, now time.Time) {
 		fmt.Fprintln(w)
 	}
 	for _, pr := range it.PRs {
-		fmt.Fprintf(w, "pr: %s\n", queue.ReviewPR(pr))
+		fmt.Fprintf(w, "pr: %s\n", oneLine(pr, items.MaxRefBytes))
 	}
 	for _, l := range it.Links {
 		fmt.Fprintf(w, "link: %s\n", oneLine(l, items.MaxRefBytes))
@@ -230,7 +230,7 @@ func renderInboxItemFull(w io.Writer, it queue.InboxItem, now time.Time) {
 	if items.Active(it.State) {
 		fmt.Fprintf(w, "\nact: amux inbox ack|resolve|dismiss %s", it.ID)
 		if it.Entry != "" {
-			fmt.Fprintf(w, " · answer: amux inbox answer %s [text]", it.Entry)
+			fmt.Fprintf(w, " · answer: amux inbox answer %s <text>", it.Entry)
 		}
 		fmt.Fprintln(w)
 	}

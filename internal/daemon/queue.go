@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"amux/internal/agent"
+	"amux/internal/amuxcfg"
 	"amux/internal/claudegoal"
 	"amux/internal/codexapp"
 	"amux/internal/core"
@@ -595,7 +596,8 @@ func (d *Daemon) queueOverview(fields map[string]string) queue.Overview {
 	d.queue.prune(live)
 	queue.Sort(out)
 	ov := queue.Overview{
-		Entries: out, Counts: queue.Count(out), Inbox: queue.CountInbox(inbox), Items: inbox,
+		ActionableDecisions: amuxcfg.ResolveActionableDecisions(),
+		Entries:             out, Counts: queue.Count(out), Inbox: queue.CountInbox(inbox), Items: inbox,
 		Summary: queue.Summarize(rows, out), Errors: errs,
 	}
 	if all {

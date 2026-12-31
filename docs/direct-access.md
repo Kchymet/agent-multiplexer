@@ -1260,6 +1260,10 @@ entries and the active global-inbox items.
   - `permission`: `tool`, `action`, `request_id`, `runtime_generation` (a
     string; echo it back unchanged).
   - `decision_needed` includes `item_id`, `suggested_action`, `prs`, `links`.
+    Only when the host opts in with `amux config set questions.actionable_decisions on`
+    do the entry and item carry structured decisions. The default keeps the
+    original queue-v1 shape, including after rollback. See the
+    [opt-in fixtures](direct/fixtures/decisions-v1/queue-response.json).
     Both the entry and item may carry `decision` with `question`, optional
     `options` (each has a `label` and optional `description`), optional
     `recommend` (a label) and `free_text: true`. Open the picker on selection.

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"amux/internal/agent"
+	"amux/internal/amuxcfg"
 	"amux/internal/store"
 )
 
@@ -15,7 +16,6 @@ func TestMemberGuideRaisesItems(t *testing.T) {
 	for _, want := range []string{
 		"## Raise follow-ups as items",
 		"amux agent raise --kind follow_up|outstanding|decision_needed|risk|fyi",
-		"--question", "--option", "--recommend", "--free-text",
 		"do not bury it in prose",
 		"A workgroup member's item goes to its coordinator, anyone else's to the global inbox",
 		"updates that item instead of adding a duplicate",
@@ -38,7 +38,7 @@ func TestCoordinatorGuideTriagesItems(t *testing.T) {
 	} {
 		flat := strings.Join(strings.Fields(coordinatorGuide(root)), " ")
 		for _, want := range []string{
-			"## Triage upward items", "--question", "--option", "--recommend", "--free-text",
+			"## Triage upward items",
 			"amux agent items show <id>",
 			"amux agent escalate <id> --note \"<why>\"",
 			"Do not escalate what you can resolve",
@@ -49,6 +49,25 @@ func TestCoordinatorGuideTriagesItems(t *testing.T) {
 		} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("%s coordinator guide lacks %q", root.Agent, want)
+			}
+		}
+	}
+}
+
+func TestDecisionGuidanceOptIn(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, on := range []bool{false, true} {
+		if on {
+			if err := amuxcfg.SetActionableDecisions(&on); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := store.Session{ID: "wg", Branch: "amux/test", Agent: agent.GoalRuntime}
+		for _, guide := range []string{memberGuide(s), coordinatorGuide(s), overseerGuide(s), repoGuide(s)} {
+			for _, flag := range []string{"--question", "--option", "--recommend", "--free-text"} {
+				if strings.Contains(guide, flag) != on {
+					t.Errorf("enabled=%v unexpected guidance for %s", on, flag)
+				}
 			}
 		}
 	}

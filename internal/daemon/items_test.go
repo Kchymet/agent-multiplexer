@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"amux/internal/access"
+	"amux/internal/amuxcfg"
 	"amux/internal/core"
 	"amux/internal/items"
 	"amux/internal/itemsvc"
@@ -33,6 +34,11 @@ func TestItemsOverSessionRPC(t *testing.T) {
 			t.Fatal(err)
 		}
 		return res
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	on := true
+	if err := amuxcfg.SetActionableDecisions(&on); err != nil {
+		t.Fatal(err)
 	}
 	res := call(m1.ID, access.RouteAction, core.ActionRaiseItem, m1.ID, map[string]string{
 		core.ItemKindField: items.KindDecisionNeeded, core.ItemTitleField: "Migration",
@@ -131,7 +137,7 @@ func TestItemWakeReachesCoordinator(t *testing.T) {
 func TestArchivedCoordinatorItemsReachGlobalInbox(t *testing.T) {
 	d, _, root, member, _ := prWakeFixture(t)
 	ctx := context.Background()
-	it, _, err := d.items.Raise(ctx, member.ID, items.Raise{Kind: items.KindDecisionNeeded, Decision: &items.Decision{Question: "Proceed?", FreeText: true}, Title: "Pick a name"})
+	it, _, err := d.items.Raise(ctx, member.ID, items.Raise{Kind: items.KindDecisionNeeded, Title: "Pick a name"})
 	if err != nil {
 		t.Fatal(err)
 	}

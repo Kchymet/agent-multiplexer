@@ -23,6 +23,7 @@ import (
 	"amux/internal/hostbackend"
 	"amux/internal/keymap"
 	"amux/internal/overseer"
+	"amux/internal/queue"
 	"amux/internal/store"
 	"amux/internal/vterm"
 )
@@ -407,7 +408,7 @@ func (m *model) handleMouse(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.archiveSearch != nil || m.form != nil || m.confirm != nil || m.picker != nil || m.qf != nil {
+	if m.archiveSearch != nil || m.form != nil || m.confirm != nil || m.picker != nil {
 		return m, nil
 	}
 	// Layout helpers have startup/tiny-window fallback sizes. Only actual
@@ -416,13 +417,14 @@ func (m *model) handleMouse(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if ev.X < 0 || ev.X >= m.w || ev.Y < 1 || ev.Y > min(m.paneRows(), max(0, m.h-3)) {
 		return m, nil
 	}
-	if m.qp.open && ev.X > m.railWidth() && m.qp.confirm == nil && ev.Action == tea.MouseActionPress && ev.Button == tea.MouseButtonLeft {
+	if m.qp.open && m.qp.ov != nil && m.qp.ov.ActionableDecisions && m.qf == nil &&
+		ev.X > m.railWidth() && m.qp.confirm == nil && ev.Action == tea.MouseActionPress && ev.Button == tea.MouseButtonLeft {
 		l := m.queueLayout(m.mainWidth(), m.paneRows())
 		row := ev.Y - 1 - len(l.head)
 		if row >= 0 && row < l.avail {
 			row += l.top(m.qp.scroll, m.qp.sel)
 			for i, span := range l.spans {
-				if row >= span[0] && row < span[1] {
+				if row >= span[0] && row < span[1] && i < len(m.qp.ov.Entries) && m.qp.ov.Entries[i].Kind == queue.KindDecision {
 					m.queueSelect(i)
 					return m.handleQueueKey(tea.KeyMsg{Type: tea.KeyEnter})
 				}

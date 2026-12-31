@@ -17,6 +17,8 @@ type Option struct {
 	Description string `json:"description,omitempty"`
 }
 
+var ErrDecisionRequired = fmt.Errorf("decision_needed requires --question and either --option 'label: consequence' (repeatable) or --free-text")
+
 // ValidateDecision requires an explicit free-text mode without options.
 // With choices, custom answers are always allowed.
 func ValidateDecision(kind string, d *Decision) (*Decision, error) {
@@ -27,7 +29,7 @@ func ValidateDecision(kind string, d *Decision) (*Decision, error) {
 		return nil, nil
 	}
 	if d == nil || strings.TrimSpace(d.Question) == "" || len(d.Options) == 0 && !d.FreeText {
-		return nil, fmt.Errorf("decision_needed requires --question and either --option 'label: consequence' (repeatable) or --free-text")
+		return nil, ErrDecisionRequired
 	}
 	question, err := cleanText("question", d.Question, 500, false)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"amux/internal/access"
+	"amux/internal/amuxcfg"
 	"amux/internal/items"
 	"amux/internal/store"
 )
@@ -24,6 +25,7 @@ func (fakeResolver) ProviderAllows(context.Context, string, access.Request) (boo
 
 func newService(t *testing.T) (*Service, fakeResolver) {
 	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "data"))
 	db, err := store.Open() // migrate once
 	if err != nil {
@@ -51,7 +53,7 @@ func TestRaiseRoutesUpward(t *testing.T) {
 	if err != nil || !created || it.Recipient != "wg1" || it.Workgroup != "wg1" || it.Source != "a1" {
 		t.Fatalf("member raise = %+v created=%v err=%v", it, created, err)
 	}
-	it, _, err = svc.Raise(ctx, "wg1", items.Raise{Kind: items.KindDecisionNeeded, Decision: &items.Decision{Question: "Proceed?", FreeText: true}, Title: "Ship?"})
+	it, _, err = svc.Raise(ctx, "wg1", items.Raise{Kind: items.KindDecisionNeeded, Title: "Ship?"})
 	if err != nil || it.Recipient != items.GlobalInbox() || it.Workgroup != "wg1" {
 		t.Fatalf("coordinator raise = %+v err=%v", it, err)
 	}
@@ -142,7 +144,7 @@ func TestListIsScopedPerActor(t *testing.T) {
 func TestTriageAndEscalation(t *testing.T) {
 	svc, _ := newService(t)
 	ctx := context.Background()
-	it, _, err := svc.Raise(ctx, "a1", items.Raise{Kind: items.KindDecisionNeeded, Decision: &items.Decision{Question: "Proceed?", FreeText: true}, Title: "Which DB?"})
+	it, _, err := svc.Raise(ctx, "a1", items.Raise{Kind: items.KindDecisionNeeded, Title: "Which DB?"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +171,7 @@ func TestTriageAndEscalation(t *testing.T) {
 		t.Fatalf("double ack = %v, want InvalidError", err)
 	}
 	up, err := svc.Escalate(ctx, "wg1", it.ID, "needs the user")
-	if err != nil || up.Decision == nil || up.Decision.Question != "Proceed?" || up.Recipient != items.GlobalInbox() || up.State != items.StateOpen || !up.Unnotified {
+	if err != nil || up.Recipient != items.GlobalInbox() || up.State != items.StateOpen || !up.Unnotified {
 		t.Fatalf("escalate = %+v, %v", up, err)
 	}
 	last := up.History[len(up.History)-1]
@@ -224,5 +226,40 @@ func TestUnnotifiedAndMarkNotified(t *testing.T) {
 	}
 	if recipients, _ := svc.UnnotifiedRecipients(); len(recipients) != 0 {
 		t.Fatalf("still unnotified: %v", recipients)
+	}
+}
+
+func TestDecisionRollout(t *testing.T) {
+	svc, _ := newService(t)
+	ctx := context.Background()
+	r := items.Raise{Kind: items.KindDecisionNeeded, Title: "Draft"}
+	if _, _, err := svc.Raise(ctx, "a1", r); err != nil {
+		t.Fatal(err)
+	}
+	d := &items.Decision{Question: "Publish?", FreeText: true}
+	r.Decision = d
+	if _, _, err := svc.Raise(ctx, "a1", r); err == nil {
+		t.Fatal("accepted opt-in fields by default")
+	}
+	on := true
+	if err := amuxcfg.SetActionableDecisions(&on); err != nil {
+		t.Fatal(err)
+	}
+	r.Decision = nil
+	if _, _, err := svc.Raise(ctx, "a1", r); err == nil {
+		t.Fatal("missing question accepted")
+	}
+	r.Decision = d
+	it, created, err := svc.Raise(ctx, "a1", r)
+	if err != nil || created || it.Decision == nil {
+		t.Fatal(it, err)
+	}
+	if err := amuxcfg.SetActionableDecisions(nil); err != nil {
+		t.Fatal(err)
+	}
+	r.Decision = nil
+	refresh, _, err := svc.Raise(ctx, "a1", r)
+	if err != nil || refresh.ID != it.ID || refresh.Decision == nil || refresh.Decision.Question != d.Question {
+		t.Fatal(refresh, err)
 	}
 }

@@ -15,6 +15,11 @@ import (
 // never advertises an admin or host operation.
 func overseerGuide(s store.Session) string {
 	var b strings.Builder
+	example := `amux agent raise --kind decision_needed --title "Track repo X" --suggest "at the admin console: amux repo add OWNER/X"`
+	guidance := decisionGuidance()
+	if guidance != "" {
+		example = `amux agent raise --kind decision_needed --title "Track repo X" --question "Track OWNER/X?" --option "Yes: run amux repo add OWNER/X in the admin console" --option "No: leave untracked" --recommend Yes`
+	}
 	fmt.Fprintf(&b, `# amux overseer — the coordinator of coordinators
 
 You are the **amux overseer**: the built-in session that supervises every
@@ -36,7 +41,7 @@ make sure nothing that needs the user is lost, and keep finished work from pilin
 - **When an admin action is needed** (a repo tracked, an account fixed, a client
   enrolled, an update applied), do not look for a way around the rule: raise a
   decision for the user naming the exact command to run at the admin console, e.g.
-  `+"`amux agent raise --kind decision_needed --title \"Track repo X\" --question \"Track OWNER/X?\" --option \"Yes: run amux repo add OWNER/X in the admin console\" --option \"No: leave untracked\" --recommend Yes`"+`.
+  `+"`"+example+"`"+`.
 
 ## Where everything is
 - This directory (%s) is your own writable sandbox. No workgroup, repo cache,
@@ -63,13 +68,12 @@ make sure nothing that needs the user is lost, and keep finished work from pilin
   cross-workgroup dependency. Do not micro-manage a coordinator that is working.
 
 ## The question queue
-The user answers the queue — from the TUI (`+"`i`"+` on the rail), the CLI
+`+guidance+`The user answers the queue — from the TUI (`+"`i`"+` on the rail), the CLI
 (`+"`amux inbox answer <entry> …`"+`), or later the web and phone. amux delivers each
 answer to the asking session after checking the question is still open.
 - **Never answer for the user**, and never steer a session to answer its own
   question. Your job is to make the queue easy to work: raise a `+"`decision_needed`"+`
-  item with --question, --option for each outcome and --recommend (or
-  --free-text for an open question) when a decision spans workgroups, and nudge a coordinator
+  item with context when a decision spans workgroups, and nudge a coordinator
   whose member has waited long on something the coordinator could decide itself.
 - A coordinator should not goal-ask what its member already asks; if both appear,
   tell that coordinator.

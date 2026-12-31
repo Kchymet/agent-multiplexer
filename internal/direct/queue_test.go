@@ -60,6 +60,16 @@ func TestQueueIsProjectedToTheGrant(t *testing.T) {
 	if got := itemIDs(r); !slices.Equal(got, []string{itDecision, itRisk, itOther}) {
 		t.Errorf("all_sessions items = %v", got)
 	}
+	if r.Entries[4].Decision != nil || r.Items[0].Decision != nil {
+		t.Fatal("default exposed interactive fields")
+	}
+	q.qmu.Lock()
+	q.overview.ActionableDecisions = true
+	q.qmu.Unlock()
+	enabled := decodeT[QueueResponse](t, do(s, "GET", PathQueue, all.AccessToken, ""))
+	if enabled.Entries[4].Decision == nil || enabled.Entries[4].Decision.Recommend != "Wait" || enabled.Items[0].Decision == nil {
+		t.Fatal("missing enabled decision")
+	}
 	if r.ServerID != a.ServerID() || r.Entries[0].State != EntryStateOpen || r.Entries[0].RuntimeGeneration != "gen-7" {
 		t.Errorf("entry shape = %+v", r.Entries[0])
 	}

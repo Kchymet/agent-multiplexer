@@ -178,14 +178,14 @@ func TestAgentItemsOutsideAnAgent(t *testing.T) {
 func TestDecisionRaiseFlags(t *testing.T) {
 	calls := fakeItems(t, "m1", func(rec itemCallRecord) ([]byte, error) { return itemResult(t, items.Item{ID: "it-00000001"}), nil })
 	base := []string{"--kind", "decision_needed", "--title", "Draft"}
-	if err := cmdAgentRaise(base); err == nil || !strings.Contains(err.Error(), "--question") || len(*calls) != 0 {
+	if err := cmdAgentRaise(base); err != nil || len(*calls) != 1 || (*calls)[0].fields[core.ItemDecisionField] != "" {
 		t.Fatal(err)
 	}
 	if err := cmdAgentRaise(append(base, "--question=Publish?", "--option", "Yes: ship at 10:00", "--option=No: wait", "--recommend", "No")); err != nil {
 		t.Fatal(err)
 	}
 	var d items.Decision
-	if err := json.Unmarshal([]byte((*calls)[0].fields[core.ItemDecisionField]), &d); err != nil || len(d.Options) != 2 || d.Options[0].Description != "ship at 10:00" || d.Recommend != "No" || !d.FreeText {
+	if err := json.Unmarshal([]byte((*calls)[1].fields[core.ItemDecisionField]), &d); err != nil || len(d.Options) != 2 || d.Options[0].Description != "ship at 10:00" || d.Recommend != "No" || !d.FreeText {
 		t.Fatal(d, err)
 	}
 	if err := cmdAgentRaise(append(base, "--question", "What should change?", "--free-text")); err != nil {

@@ -203,8 +203,10 @@ func (r Raise) Validate() (Raise, error) {
 		return Raise{}, fmt.Errorf("unknown kind %q (want one of %s)", r.Kind, strings.Join(Kinds(), ", "))
 	}
 	var err error
-	if out.Decision, err = ValidateDecision(out.Kind, r.Decision); err != nil {
-		return Raise{}, err
+	if r.Decision != nil {
+		if out.Decision, err = ValidateDecision(out.Kind, r.Decision); err != nil {
+			return Raise{}, err
+		}
 	}
 	if out.Title, err = cleanText("title", r.Title, MaxTitleRunes, false); err != nil {
 		return Raise{}, err

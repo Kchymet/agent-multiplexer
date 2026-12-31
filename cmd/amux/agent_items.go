@@ -187,11 +187,14 @@ func cmdAgentRaise(args []string) error {
 	if !items.KnownKind(fields[core.ItemKindField]) {
 		return fmt.Errorf("unknown kind %q (want one of %s)", fields[core.ItemKindField], strings.Join(items.Kinds(), ", "))
 	}
-	clean, err := items.ValidateDecision(fields[core.ItemKindField], decision)
-	if err != nil {
-		return err
-	}
-	if clean != nil {
+	// A sandboxed agent cannot read host config. The service enforces
+	// whether a structured decision is required or disabled.
+	if decision != nil {
+		clean, err := items.ValidateDecision(fields[core.ItemKindField], decision)
+		if err != nil {
+			return err
+		}
+
 		b, err := json.Marshal(clean)
 		if err != nil {
 			return err

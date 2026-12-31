@@ -91,6 +91,26 @@ session may hold at most 100 active items.
 
 ## Asking for a decision
 
+Structured decisions are **off by default**. Without the opt-in, a title
+is sufficient for a decision. The dashboard keeps the existing text reply,
+and `inbox show` only displays the item. To enable the feature on the host, run
+
+```sh
+amux config set questions.actionable_decisions on
+amux config get questions.actionable_decisions
+```
+
+The daemon reads this setting on each decision raise and queue read.
+Relaunch agents to refresh their generated CLAUDE.md or AGENTS.md guidance.
+Host CLI help follows the saved setting. Sandboxed agents need no access
+to the host configuration. The daemon enforces validation for every caller.
+
+Use `amux config unset questions.actionable_decisions` or set it to `off`
+to restore the original workflow. Missing or unreadable settings default
+to off. Stored questions and choices stay readable. Text replies, revision
+checks and saved asynchronous deliveries continue through a setting change.
+The host rejects new structured raises while disabled.
+
 Give the maintainer a question they can answer, a consequence for each
 choice, a recommendation and links to the material to review.
 
@@ -102,7 +122,7 @@ amux agent raise --kind decision_needed --title "Site copy" \
   --recommend Revise --pr example/site#42
 ```
 
-A new decision requires `--question` (500 characters) and at least one
+With the switch on, a new decision requires `--question` (500 characters) and at least one
 `--option` or explicit `--free-text` for an open question. Use up to nine
 unique labels (100 characters each). The first colon separates the label
 from its optional description (300 characters). `--recommend` must match a

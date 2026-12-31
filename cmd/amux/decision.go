@@ -61,12 +61,17 @@ func decisionPrompt(in io.Reader, w io.Writer, d *items.Decision) (string, error
 	return text, nil
 }
 
-func interactiveDecision() bool {
-	return !sessionContextRestricted() && stdioIsTerminal()
+func interactiveDecision(o queue.Overview) bool {
+	return o.ActionableDecisions && !sessionContextRestricted() && stdioIsTerminal()
 }
 
 // Bind the prompt to the entry revision displayed, even when opened by item ID.
 func answerDecision(it queue.InboxItem, w io.Writer) error {
+	for _, pr := range it.PRs {
+		if full := queue.ReviewPR(pr); full != pr {
+			fmt.Fprintln(w, full)
+		}
+	}
 	text, err := decisionPrompt(os.Stdin, w, it.Decision)
 	if err == io.EOF {
 		return nil
@@ -77,10 +82,9 @@ func answerDecision(it queue.InboxItem, w io.Writer) error {
 	return questionHostResult(core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: it.Entry, core.QueueTextField: text}}, "answer saved "+it.Entry)
 }
 
-func openDecision(id string) (queue.InboxItem, error) {
-	o, err := readQueue(false)
-	if err != nil {
-		return queue.InboxItem{}, err
+func openDecision(o queue.Overview, id string) (queue.InboxItem, error) {
+	if !o.ActionableDecisions {
+		return queue.InboxItem{}, fmt.Errorf("use amux inbox answer <entry> <text>")
 	}
 	it, ok := findInboxItem(o, id)
 	if !ok || it.Entry == "" {

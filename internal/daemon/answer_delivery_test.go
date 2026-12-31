@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"amux/internal/access"
+	"amux/internal/amuxcfg"
 	"amux/internal/core"
 	"amux/internal/items"
 	"amux/internal/queue"
@@ -299,6 +300,11 @@ func TestAnswerHoldReleasedBeforeDelivery(t *testing.T) {
 }
 
 func TestDecisionRepeatRaiseRejectsStaleAnswer(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	on := true
+	if err := amuxcfg.SetActionableDecisions(&on); err != nil {
+		t.Fatal(err)
+	}
 	d := fakeQueueDaemon(t, []core.Session{{ID: "m1"}}, nil, nil, nil, nil)
 	src := d.queueSources()
 	src.inbox = readGlobalInbox
@@ -311,7 +317,7 @@ func TestDecisionRepeatRaiseRejectsStaleAnswer(t *testing.T) {
 			t.Fatal(err)
 		}
 		ov := d.queueOverview(nil)
-		if len(ov.Items) != 1 || len(ov.Entries) != 1 || ov.Items[0].Entry != ov.Entries[0].ID || ov.Entries[0].Decision.Question != question || ov.Items[0].ID != it.ID {
+		if !ov.ActionableDecisions || len(ov.Items) != 1 || len(ov.Entries) != 1 || ov.Items[0].Entry != ov.Entries[0].ID || ov.Entries[0].Decision.Question != question || ov.Items[0].ID != it.ID {
 			t.Fatal(ov)
 		}
 		return ov.Entries[0]
@@ -322,6 +328,13 @@ func TestDecisionRepeatRaiseRejectsStaleAnswer(t *testing.T) {
 	act := core.Action{Action: core.ActionQueueAnswer, Fields: fields}
 	if r := d.handle(context.Background(), act); r.OK {
 		t.Fatal("stale form accepted")
+	}
+	// Roll back between viewing and submitting. Never invalidate an existing answer.
+	if err := amuxcfg.SetActionableDecisions(nil); err != nil {
+		t.Fatal(err)
+	}
+	if ov := d.queueOverview(nil); ov.ActionableDecisions || ov.Items[0].Decision.Question != "Revise?" {
+		t.Fatal(ov)
 	}
 	fields[core.QueueEntryField] = fresh.ID
 	if r := d.handle(context.Background(), act); !r.OK {

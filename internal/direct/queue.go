@@ -468,12 +468,18 @@ func (s *Server) readQueue(ctx context.Context, l *Lease) (queueView, error) {
 		if e.Dismissed || !sourceVisible(l.Grant, e.Session, e.Workgroup, v.byID) {
 			continue
 		}
+		if !ov.ActionableDecisions {
+			e.Decision = nil
+		}
 		v.raw = append(v.raw, e)
 		v.entries = append(v.entries, projectEntry(e))
 	}
 	for _, it := range inbox {
 		if it.Recipient != items.GlobalInbox() || !items.Active(it.State) || !sourceVisible(l.Grant, it.Source, it.Workgroup, v.byID) {
 			continue
+		}
+		if !ov.ActionableDecisions {
+			it.Decision = nil
 		}
 		v.items = append(v.items, projectItem(it))
 	}

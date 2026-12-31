@@ -89,21 +89,6 @@
       "created_at": 1795400000000
     },
     {
-      "decision": {
-        "question": "Start the rewrite now?",
-        "options": [
-          {
-            "label": "Start",
-            "description": "Create the workgroup"
-          },
-          {
-            "label": "Wait",
-            "description": "Keep the current module"
-          }
-        ],
-        "recommend": "Wait",
-        "free_text": true
-      },
       "id": "d-eeeeeeeeee",
       "kind": "decision_needed",
       "state": "open",
@@ -129,21 +114,6 @@
   ],
   "items": [
     {
-      "decision": {
-        "question": "Start the rewrite now?",
-        "options": [
-          {
-            "label": "Start",
-            "description": "Create the workgroup"
-          },
-          {
-            "label": "Wait",
-            "description": "Keep the current module"
-          }
-        ],
-        "recommend": "Wait",
-        "free_text": true
-      },
       "id": "it-0000000a",
       "kind": "decision_needed",
       "title": "Rewrite billing?",

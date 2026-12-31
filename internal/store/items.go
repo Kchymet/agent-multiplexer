@@ -71,7 +71,10 @@ func (d *DB) RaiseItem(source, workgroup, recipient string, r items.Raise, now i
 			}
 			it.PRs = items.MergeRefs(it.PRs, r.PRs)
 			it.Links = items.MergeRefs(it.Links, r.Links)
-			it.Decision = r.Decision
+			// A legacy refresh after rollback must not erase the stored question.
+			if r.Decision != nil {
+				it.Decision = r.Decision
+			}
 			it.Raised++
 			it.Updated = now
 			it.Unnotified = true

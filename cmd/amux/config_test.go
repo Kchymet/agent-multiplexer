@@ -158,3 +158,39 @@ func TestConfigHalfPageUpgrade(t *testing.T) {
 		t.Fatal("CLI accepted explicit collision")
 	}
 }
+
+func TestActionableDecisionsConfig(t *testing.T) {
+	sandboxCLI(t)
+	key := "questions.actionable_decisions"
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := captureOutput(t, func() error { return cmdConfig(args) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	for i, want := range []string{"off", "on", "off", "on", "off"} {
+		switch i {
+		case 1, 3:
+			run("set", key, "on")
+		case 2:
+			run("set", key, "off")
+		case 4:
+			run("unset", key)
+		}
+		if got := run("get", key); got != want {
+			t.Fatalf("got %q want %q", got, want)
+		}
+		if strings.Contains(buildCLITree().child("agent").Detail, "--question") != (want == "on") {
+			t.Fatal("unexpected guidance", want)
+		}
+		if want == "off" {
+			for _, id := range []string{"d-bodrlnkrvk", "it-12345678"} {
+				if err := cmdQueue([]string{"answer", id}); err == nil || !strings.Contains(err.Error(), "an answer needs text") {
+					t.Fatalf("unexpected bare answer behavior for %s: %v", id, err)
+				}
+			}
+		}
+	}
+}

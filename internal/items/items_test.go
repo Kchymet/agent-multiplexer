@@ -110,7 +110,7 @@ func TestIDs(t *testing.T) {
 
 func TestDecisionRaiseValidation(t *testing.T) {
 	for _, d := range []*Decision{
-		nil, {FreeText: true}, {Question: "Pick?"}, {Question: "Pick?", Options: []Option{{Label: " "}}},
+		{FreeText: true}, {Question: "Pick?"}, {Question: "Pick?", Options: []Option{{Label: " "}}},
 		{Question: "Pick?", Options: []Option{{Label: "A"}, {Label: " a "}}},
 		{Question: "Pick?", Recommend: "B", Options: []Option{{Label: "A"}}},
 		{Question: "Pick?", Options: make([]Option, 10)},

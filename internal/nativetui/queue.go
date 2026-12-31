@@ -291,7 +291,7 @@ func (m *model) handleQueueKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "r", "enter":
-		if has && e.Kind == queue.KindDecision && e.Decision != nil {
+		if has && q.ov.ActionableDecisions && e.Kind == queue.KindDecision && e.Decision != nil {
 			m.openDecision(e)
 		} else if has && e.Kind == queue.KindQuestion && e.Form != nil && e.Form.Version == harnessproto.FormVersion {
 			m.openQuestionForm(e)
@@ -330,7 +330,7 @@ func (m *model) openQueueReplyForm(e queue.Entry) {
 		fields: []*formField{{key: core.QueueTextField, label: "Answer"}},
 	}
 	m.form.context = queueReplyContext(e)
-	if e.Kind == queue.KindDecision {
+	if e.Kind == queue.KindDecision && m.qp.ov != nil && m.qp.ov.ActionableDecisions {
 		m.form.context = strings.Join(decisionContext(e), "\n")
 	}
 }
@@ -464,6 +464,9 @@ func (m *model) queueLayout(w, h int) queueLayout {
 		var it *queue.InboxItem
 		if v, ok := byID[e.Item]; ok && e.Kind == queue.KindDecision {
 			it = &v
+		}
+		if !q.ov.ActionableDecisions {
+			e.Decision = nil
 		}
 		l.body = append(l.body, decisionEntryLines(e, it, i == q.sel, w)...)
 		l.spans = append(l.spans, [2]int{start, len(l.body)})
@@ -693,7 +696,11 @@ func decisionEntryLines(e queue.Entry, it *queue.InboxItem, selected bool, w int
 		if e.Suggest != "" {
 			out = append(out, hang(dim("    suggested: "), e.Suggest, w, dim, true)...)
 		}
-		hints := [][2]string{{"Enter/r", "answer"}}
+		key := "r"
+		if e.Decision != nil {
+			key = "Enter/r"
+		}
+		hints := [][2]string{{key, "answer"}}
 		if it == nil || it.State == items.StateOpen {
 			hints = append(hints, [2]string{"a", "acknowledge"})
 		}

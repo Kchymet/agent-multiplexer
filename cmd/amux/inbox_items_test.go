@@ -165,8 +165,13 @@ func TestDecisionPromptAndIDs(t *testing.T) {
 		t.Fatal("stale entry")
 	}
 	for _, id := range []string{it.ID, it.Entry} {
-		got, ok := findInboxItem(queue.Overview{Items: []queue.InboxItem{it}}, id)
-		if !ok || got.Entry != it.Entry {
+		o := queue.Overview{Items: []queue.InboxItem{it}}
+		if _, err := openDecision(o, id); err == nil || interactiveDecision(o) {
+			t.Fatal("default enabled interactive decision")
+		}
+		o.ActionableDecisions = true
+		got, err := openDecision(o, id)
+		if err != nil || got.Entry != it.Entry {
 			t.Fatal(id, got)
 		}
 	}

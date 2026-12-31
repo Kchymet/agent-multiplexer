@@ -311,7 +311,7 @@ func TestDecisionFormSelection(t *testing.T) {
 		m.client = spy
 		m.w, m.h = 140, 40
 		e := queue.Entry{Kind: queue.KindDecision, ID: "d-bodrlnkrvk", Title: "Draft", Body: "Review the copy", PRs: []string{"org/site#12"}, Links: []string{"https://example.org"}, Decision: &items.Decision{Question: "Publish?", Options: []items.Option{{Label: "Yes", Description: "Deploy"}, {Label: "No"}}, Recommend: "No", FreeText: true}}
-		m.Update(queueFrame(t, queue.Overview{Entries: []queue.Entry{e}}))
+		m.Update(queueFrame(t, queue.Overview{ActionableDecisions: true, Entries: []queue.Entry{e}}))
 		press(m, "i")
 		if click {
 			l := m.queueLayout(m.mainWidth(), m.paneRows())
@@ -361,7 +361,7 @@ func TestDecisionFormSelection(t *testing.T) {
 func TestDecisionOpenTextAndLegacy(t *testing.T) {
 	m := resourcesModel()
 	e := queue.Entry{Kind: queue.KindDecision, ID: "d-bodrlnkrvk", Title: "Draft", PRs: []string{"org/site#12"}, Decision: &items.Decision{Question: "What needs edits?", FreeText: true}}
-	m.Update(queueFrame(t, queue.Overview{Entries: []queue.Entry{e}}))
+	m.Update(queueFrame(t, queue.Overview{ActionableDecisions: true, Entries: []queue.Entry{e}}))
 	press(m, "i")
 	press(m, "enter")
 	if m.qf == nil || m.qf.edit != editOther {
@@ -373,9 +373,26 @@ func TestDecisionOpenTextAndLegacy(t *testing.T) {
 	}
 	m.qf = nil
 	e.Decision = nil
-	m.Update(queueFrame(t, queue.Overview{Entries: []queue.Entry{e}}))
+	m.Update(queueFrame(t, queue.Overview{ActionableDecisions: true, Entries: []queue.Entry{e}}))
 	press(m, "enter")
 	if m.form == nil || m.form.extra[core.QueueEntryField] != e.ID {
 		t.Fatal("legacy text reply missing")
+	}
+}
+
+func TestDecisionOffKeepsLegacyInteraction(t *testing.T) {
+	m := resourcesModel()
+	m.w, m.h = 140, 40
+	e := queue.Entry{ID: "d-bodrlnkrvk", Kind: queue.KindDecision, Title: "Draft", Decision: &items.Decision{Question: "Publish?", FreeText: true}}
+	m.Update(queueFrame(t, queue.Overview{Entries: []queue.Entry{e}}))
+	press(m, "i")
+	l := m.queueLayout(m.mainWidth(), m.paneRows())
+	m.handleMouse(tea.MouseMsg{X: m.railWidth() + 2, Y: 1 + len(l.head), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if m.qf != nil || m.form != nil {
+		t.Fatal("click opened a form by default")
+	}
+	press(m, "enter")
+	if m.qf != nil || m.form == nil || m.form.extra[core.QueueEntryField] != e.ID {
+		t.Fatal("expected original text reply")
 	}
 }

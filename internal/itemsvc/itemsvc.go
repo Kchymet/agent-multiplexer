@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"amux/internal/access"
+	"amux/internal/amuxcfg"
 	"amux/internal/items"
 	"amux/internal/store"
 )
@@ -169,6 +170,17 @@ func (s *Service) Raise(ctx context.Context, actorID string, r items.Raise) (it 
 	clean, err := r.Validate()
 	if err != nil {
 		return items.Item{}, false, invalid("%v", err)
+	}
+	// Only the host decides the rollout. A sandboxed caller cannot read
+	// the host settings or enable the feature with a request field.
+	if clean.Kind == items.KindDecisionNeeded {
+		enabled := amuxcfg.ResolveActionableDecisions()
+		if enabled && clean.Decision == nil {
+			return items.Item{}, false, invalid("%v", items.ErrDecisionRequired)
+		}
+		if !enabled && clean.Decision != nil {
+			return items.Item{}, false, invalid("structured decisions are disabled (%s is off)", amuxcfg.ActionableDecisionsKey)
+		}
 	}
 	var root access.Resource
 	rootFound := false
