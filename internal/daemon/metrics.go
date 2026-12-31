@@ -18,9 +18,14 @@ import (
 type metricEvent struct {
 	s     store.MetricSession
 	facts []w.Fact
+	push  pushWindow
 }
 
 func (d *Daemon) measure(id, root string, fs ...w.Fact) {
+	d.enqueueMetrics(id, root, metricEvent{facts: fs})
+}
+
+func (d *Daemon) enqueueMetrics(id, root string, e metricEvent) {
 	inventory := d.metricInventory.Load()
 	if inventory == nil {
 		return
@@ -29,8 +34,9 @@ func (d *Daemon) measure(id, root string, fs ...w.Fact) {
 	if !ok || root != "" && root != s.RootID && root != s.ID {
 		return
 	}
+	e.s = s
 	select {
-	case d.metrics <- metricEvent{s, fs}:
+	case d.metrics <- e:
 	default:
 	} // partial by contract
 }
@@ -70,7 +76,7 @@ func (d *Daemon) metricRecovery(id string, r recoveryRecord, event string, now t
 }
 
 func (d *Daemon) observePR(m enrich.ScopeSession, p hp.SessionPR, head string, t time.Time) {
-	d.measure(m.ID, m.Workgroup, prFacts(p, head, t.UnixMilli())...)
+	d.enqueueMetrics(m.ID, m.Workgroup, metricEvent{facts: prFacts(p, head, t.UnixMilli()), push: pushScope(p, t.UnixMilli())})
 }
 
 func prFacts(p hp.SessionPR, head string, at int64) []w.Fact {
@@ -176,6 +182,15 @@ func (d *Daemon) metricsLoop(ctx context.Context) {
 		}
 		prev = next
 	}
+	write := func(s store.MetricSession, fs []w.Fact) {
+		for len(fs) > 0 && ctx.Err() == nil {
+			n := min(64, len(fs))
+			if db.RecordMetrics(s, fs[:n]) != nil {
+				return
+			}
+			fs = fs[n:]
+		}
+	}
 	refresh()
 	replay := time.NewTicker(250 * time.Millisecond)
 	defer replay.Stop()
@@ -186,22 +201,21 @@ func (d *Daemon) metricsLoop(ctx context.Context) {
 		case <-tick.C:
 			refresh()
 		case e := <-d.metrics:
-			if d.metricInventory.Load() != nil {
-				_ = db.RecordMetrics(e.s, e.facts)
+			if inventory := d.metricInventory.Load(); inventory != nil {
+				current := (*inventory)[e.s.ID]
+				if current.AgentKey == e.s.AgentKey && current.RootKey == e.s.RootKey {
+					write(current, append(e.facts, e.push.facts(db, current)...))
+				}
 			}
 		case <-replay.C:
 			if len(backlog) == 0 || d.metricInventory.Load() == nil {
 				continue
 			}
-			s := backlog[0]
+			queued := backlog[0]
 			backlog = backlog[1:]
-			fs := d.metricHistory(ctx, db, s, cut)
-			for len(fs) > 0 && ctx.Err() == nil {
-				n := min(64, len(fs))
-				if db.RecordMetrics(s, fs[:n]) != nil {
-					break
-				}
-				fs = fs[n:]
+			s := (*d.metricInventory.Load())[queued.ID]
+			if s.AgentKey == queued.AgentKey && s.RootKey == queued.RootKey {
+				write(s, d.metricHistory(ctx, db, s, cut))
 			}
 		}
 	}
@@ -223,13 +237,18 @@ func (d *Daemon) goalFacts(s store.Session, at int64) []w.Fact {
 			}
 		}
 	}
+	return goalSnapshot(start, s.Created, at, tokens, complete)
+}
+
+// Do not synthesize a goal from the session clock, even within one second.
+func goalSnapshot(start, created, at, tokens int64, complete bool) []w.Fact {
 	if start > 0 && start < 1e11 {
 		start *= 1000
 	}
-	if start < s.Created-999 || start < 1e12 || start > at {
+	if start < created || start < 1e12 || start > at {
 		return nil
 	}
-	start = max(s.Created, start)
+
 	fs := []w.Fact{{Kind: w.Goal, At: start, Entity: start}}
 	if complete {
 		fs = append(fs, w.Fact{Kind: w.GoalComplete, At: at, Entity: start})

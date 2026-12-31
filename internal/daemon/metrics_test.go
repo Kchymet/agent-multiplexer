@@ -65,7 +65,7 @@ func TestMetricsCodexBaseline(t *testing.T) {
 	}
 	defer f.Close()
 	for _, n := range []string{"100", "130", "130"} {
-		if _, err := f.WriteString(`{"timestamp":"2026-01-01T00:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":` + n + `},"last_token_usage":{"total_tokens":30}}}}` + "\n"); err != nil {
+		if _, err := f.WriteString(`{"timestamp":"2026-01-01T00:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":` + n + `},"last_token_usage":{"total_tokens":30,"cost_usd":0.02}}}}` + "\n"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -73,6 +73,9 @@ func TestMetricsCodexBaseline(t *testing.T) {
 	var rows []w.Row
 	for _, f := range fs {
 		rows = append(rows, w.Row{Agent: "a", Group: "g", Fact: f})
+	}
+	if c := w.Build(rows, 1, 2e12).Domain.Cost; c == nil || *c != 40000 {
+		t.Fatal("repeated last usage")
 	}
 	if n := w.Build(rows, 1, 2e12).Domain.Tokens; n == nil || *n != 30 {
 		t.Fatal(n)

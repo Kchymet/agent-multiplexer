@@ -46,14 +46,24 @@ Moving a member hides old attribution and fences replay before the move.
   first merge are elapsed times to GitHub timestamps in that period.
   Group usage during a period is temporal context. Native Codex goal tokens
   are a separate cumulative snapshot and never added to transcript usage.
-  Short-lived goals between polls may be missed.
+  The source is Claude goal Created (seconds) or native Codex createdAt
+  (seconds or milliseconds). Missing, pre-session and future goal times
+  leave the goal unavailable. Short-lived goals between polls may be missed.
 * PRs deduplicate by repository and number at each scope. Only numbers are
   displayed, so different repositories can show the same number. Closed
   without merge counts as abandoned. Failure opens one episode until a
   passing rollup, across pending and repeated failures. The existing watcher
   also requests the head object ID in the same response. Head changes count
-  observed transitions between consecutive samples. Actual pushes are
-  unknown. Polls may miss changes and the initial head is a baseline.
+  observed transitions between consecutive samples. Polls may miss changes
+  and the initial head is a baseline.
+* Pushes count distinct local `update by push` transitions in the assigned
+  repository's private origin tracking reflog for the owned PR branch.
+  The window starts at PR creation and ends at merge, close or the last
+  open observation. This excludes the usual initial push before PR creation.
+  Git may omit or expire the log, and another machine's pushes are invisible.
+  The log is session-writable, so this is partial local evidence only.
+  Without matching records the count is unknown. Head changes contribute
+  nothing to it.
 * Running and idle use adjacent 30-second workspace samples, skipping gaps
   over 45 seconds and supervision-only activity. Overlapping maintainer
   waits count once per agent and are deducted from activity. Agent minutes
@@ -72,7 +82,13 @@ Moving a member hides old attribution and fences replay before the move.
   recovery supplies no evidence. No recovery setting changes.
 * Claude message IDs deduplicate input, output and cache usage. Codex uses
   increases over the observed cumulative high water mark per thread. The
-  first snapshot is a baseline. Cost stays unknown without billing evidence.
+  first snapshot is a baseline. CostUSDMicros sums explicit USD amounts,
+  rounded to millionths per observation. Claude assistant records require
+  a message ID and costUSD, cost_usd or message.usage.cost_usd. Codex
+  last_token_usage.cost_usd requires a cumulative token count to identify
+  repeats. Missing amounts, cumulative session totals and unlabelled prices
+  supply no evidence. No token prices are inferred. Zero requires explicit
+  evidence. Period costs can have incomplete coverage.
 
 ## Local implementation
 
@@ -84,6 +100,10 @@ It uses up to 256 items and 256 answers per session, retained PR state and
 typed journal records. Private Claude and Codex transcript discovery checks
 at most 512 entries under the session root. Journal and transcript readers
 each examine at most the last MiB, 4096 complete lines and 64 KiB per line.
+Reflogs have the same per-file limits, with up to 16 PRs per replay pass
+and 32 assigned repository names checked per PR. Reads use pinned,
+no-follow file access. The collector never invokes Git or reads checkout
+pointers or Git config.
 Only structured metadata is decoded. No prompt, title, URL, answer, code,
 command, raw event, identity token or file path is printed in the report.
 The facts table contains the two local incarnation keys and integer fields.

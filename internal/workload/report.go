@@ -28,7 +28,7 @@ type GoalReport struct {
 	FirstPRMS, FirstMergeMS, NativeTokens *int64
 	ActiveAgentMinutes                    *float64
 	Tokens                                *int64
-	Cost                                  *int64
+	Cost                                  *int64 `json:"CostUSDMicros"`
 }
 
 type Summary struct {
@@ -36,7 +36,8 @@ type Summary struct {
 	RecoveryObserved                                        bool
 	RunningMS, IdleMS, BlockedOnMaintainerMS                *int64
 	ActiveAgentMinutes                                      *float64
-	Tokens, Cost                                            *int64
+	Tokens                                                  *int64
+	Cost                                                    *int64 `json:"CostUSDMicros"`
 	Opened, Merged, Abandoned                               int
 	PRs                                                     []*PR
 	Interruptions, Attempts, AutoResumes, Exhausted, Stalls int
@@ -121,6 +122,7 @@ func Build(rows []Row, from, now int64) Report {
 			s := reduce(period, end)
 			goal.ActiveAgentMinutes = s.ActiveAgentMinutes
 			goal.Tokens = s.Tokens
+			goal.Cost = s.Cost
 		}
 		if len(goals) > 0 {
 			r.Goals[id] = goals
@@ -163,14 +165,14 @@ func reduce(rows []Row, now int64) Summary {
 		switch f.Kind {
 		case RecoveryEnabled:
 			s.RecoveryObserved = true
-		case PRSeen, Opened, Merged, Abandoned, Fail, Pass, Head:
+		case Push, PRSeen, Opened, Merged, Abandoned, Fail, Pass, Head:
 			p := prs[f.Entity]
 			if p == nil {
 				p = &prState{}
 				prs[f.Entity] = p
 				s.PRs = append(s.PRs, &p.PR)
 			}
-			if f.Kind != Head {
+			if f.Kind != Head && f.Kind != Push {
 				p.Number = f.Value
 			}
 			switch f.Kind {
@@ -193,6 +195,11 @@ func reduce(rows []Row, now int64) Summary {
 				if f.Kind == Pass && p.failing {
 					add(&p.Recovered, 1)
 					p.failing = false
+				}
+			case Push:
+				k[1] = f.Value
+				if !seen[k] {
+					add(&p.Pushes, 1)
 				}
 			case Head:
 				if p.head != 0 {
@@ -229,6 +236,10 @@ func reduce(rows []Row, now int64) Summary {
 				add(&s.Tokens, f.Value-prev)
 			}
 			totals[f.Entity] = max(totals[f.Entity], f.Value)
+		case CostUSDMicros:
+			if !seen[k] {
+				add(&s.Cost, f.Value)
+			}
 		case Tokens:
 			if !seen[k] {
 				add(&s.Tokens, f.Value)

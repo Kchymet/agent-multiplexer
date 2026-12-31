@@ -50,6 +50,8 @@ const (
 	GoalComplete
 	RecoveryEnabled
 	PRSeen
+	Push
+	CostUSDMicros
 )
 
 type Definition struct {
@@ -63,7 +65,9 @@ func (k Kind) Definition() Definition {
 		return Definition{Project, "ms"}
 	case Tokens, GoalTokens, Cumulative:
 		return Definition{Project, "tokens"}
-	case Goal, GoalComplete, RecoveryEnabled, PRSeen, Opened, Merged, Abandoned, Fail, Pass, Head, Raised, Ask, Accepted, Withdrawn, Interrupted, Attempt, Resumed, Exhausted, Stall:
+	case CostUSDMicros:
+		return Definition{Project, "microUSD"}
+	case Push, Goal, GoalComplete, RecoveryEnabled, PRSeen, Opened, Merged, Abandoned, Fail, Pass, Head, Raised, Ask, Accepted, Withdrawn, Interrupted, Attempt, Resumed, Exhausted, Stall:
 		return Definition{Project, "event"}
 	}
 	return Definition{}

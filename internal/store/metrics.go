@@ -35,7 +35,7 @@ type MetricSession struct {
 }
 
 func (d *DB) MetricSessions() ([]MetricSession, error) {
-	rows, err := d.sql.Query(`SELECT s.id,s.root_id,` + metricStart + `,s.agent,s.mode,s.scope,s.repo,s.dir,s.claude_id,s.archived,s.incarnation,r.incarnation` + metricJoin)
+	rows, err := d.sql.Query(`SELECT s.id,s.root_id,` + metricStart + `,s.agent,s.mode,s.scope,s.repo,s.branch,s.dir,s.claude_id,s.archived,s.incarnation,r.incarnation` + metricJoin)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (d *DB) MetricSessions() ([]MetricSession, error) {
 	var out []MetricSession
 	for rows.Next() {
 		var s MetricSession
-		if err := rows.Scan(&s.ID, &s.RootID, &s.Created, &s.Agent, &s.Mode, &s.Scope, &s.Repo, &s.Dir, &s.ClaudeID, &s.Archived, &s.AgentKey, &s.RootKey); err != nil {
+		if err := rows.Scan(&s.ID, &s.RootID, &s.Created, &s.Agent, &s.Mode, &s.Scope, &s.Repo, &s.Branch, &s.Dir, &s.ClaudeID, &s.Archived, &s.AgentKey, &s.RootKey); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

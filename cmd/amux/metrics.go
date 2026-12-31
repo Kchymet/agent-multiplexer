@@ -71,7 +71,7 @@ func printMetrics(out io.Writer, r workload.Report) {
 	fmt.Fprintf(out, "Local project v%d · %s to %s · partial observations · ? unknown\n", r.Version, time.UnixMilli(r.FromMS).UTC().Format(time.RFC3339), time.UnixMilli(r.ThroughMS).UTC().Format(time.RFC3339))
 	show := func(label string, s workload.Summary) {
 		fmt.Fprintf(out, "%s  PRs opened %d merged %d abandoned %d\n", label, s.Opened, s.Merged, s.Abandoned)
-		fmt.Fprintf(out, "  running %s ms  idle %s ms  maintainer wait %s ms  active agent minutes %s  tokens %s  cost ?\n", metricValue(s.RunningMS), metricValue(s.IdleMS), metricValue(s.BlockedOnMaintainerMS), metricValue(s.ActiveAgentMinutes), metricValue(s.Tokens))
+		fmt.Fprintf(out, "  running %s ms  idle %s ms  maintainer wait %s ms  active agent minutes %s  tokens %s  cost %s microUSD\n", metricValue(s.RunningMS), metricValue(s.IdleMS), metricValue(s.BlockedOnMaintainerMS), metricValue(s.ActiveAgentMinutes), metricValue(s.Tokens), metricValue(s.Cost))
 		if !s.RecoveryObserved {
 			fmt.Fprintln(out, "  recovery ?")
 		} else {
@@ -79,14 +79,14 @@ func printMetrics(out io.Writer, r workload.Report) {
 		}
 		fmt.Fprintf(out, "  inbox %v  resolved %d in %s ms total  answered %d in %s ms total  outstanding %d  superseded %d\n", s.RaisedByKind, s.Resolved, metricValue(s.ResolutionMS), s.Accepted, metricValue(s.AnswerWaitMS), s.Outstanding, s.Superseded)
 		for _, p := range s.PRs {
-			fmt.Fprintf(out, "  PR #%d  pushes ?  observed head changes %s  CI failure episodes %s  recovered %s\n", p.Number, metricValue(p.ObservedHeadChanges), metricValue(p.CIFailures), metricValue(p.Recovered))
+			fmt.Fprintf(out, "  PR #%d  pushes %s  observed head changes %s  CI failure episodes %s  recovered %s\n", p.Number, metricValue(p.Pushes), metricValue(p.ObservedHeadChanges), metricValue(p.CIFailures), metricValue(p.Recovered))
 		}
 	}
 	show("Total", r.Domain)
 	for _, id := range slices.Sorted(maps.Keys(r.Workgroups)) {
 		show(fmt.Sprintf("Workgroup %q", id), r.Workgroups[id])
 		for _, g := range r.Goals[id] {
-			fmt.Fprintf(out, "  goal %s  first PR %s ms  first merge %s ms  active agent minutes %s  period tokens %s  native goal tokens %s  cost ?\n", time.UnixMilli(g.SetMS).UTC().Format(time.RFC3339), metricValue(g.FirstPRMS), metricValue(g.FirstMergeMS), metricValue(g.ActiveAgentMinutes), metricValue(g.Tokens), metricValue(g.NativeTokens))
+			fmt.Fprintf(out, "  goal %s  first PR %s ms  first merge %s ms  active agent minutes %s  period tokens %s  native goal tokens %s  cost %s microUSD\n", time.UnixMilli(g.SetMS).UTC().Format(time.RFC3339), metricValue(g.FirstPRMS), metricValue(g.FirstMergeMS), metricValue(g.ActiveAgentMinutes), metricValue(g.Tokens), metricValue(g.NativeTokens), metricValue(g.Cost))
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(r.Agents)) {

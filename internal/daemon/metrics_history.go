@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"amux/internal/claudegoal"
 	"amux/internal/core"
 	"amux/internal/hostprep"
+	"amux/internal/prwatch"
 	"amux/internal/queue"
 	"amux/internal/store"
 	w "amux/internal/workload"
@@ -95,18 +97,24 @@ func usageFacts(f *os.File, runtime, thread string, cut, now int64) []w.Fact {
 	metadataTail(f, func(line []byte) {
 		var m struct {
 			Type, Timestamp string
+			CostUSD         *float64
+			Price           *float64 `json:"cost_usd"`
 			Message         struct {
 				ID    string
 				Usage struct {
-					Input  int64 `json:"input_tokens"`
-					Output int64 `json:"output_tokens"`
-					Read   int64 `json:"cache_read_input_tokens"`
-					Create int64 `json:"cache_creation_input_tokens"`
+					Price  *float64 `json:"cost_usd"`
+					Input  int64    `json:"input_tokens"`
+					Output int64    `json:"output_tokens"`
+					Read   int64    `json:"cache_read_input_tokens"`
+					Create int64    `json:"cache_creation_input_tokens"`
 				}
 			}
 			Payload struct {
 				Type string
 				Info struct {
+					Last struct {
+						Price *float64 `json:"cost_usd"`
+					} `json:"last_token_usage"`
 					Total struct {
 						N int64 `json:"total_tokens"`
 					} `json:"total_token_usage"`
@@ -121,9 +129,24 @@ func usageFacts(f *os.File, runtime, thread string, cut, now int64) []w.Fact {
 		if err != nil || at < cut || at > now {
 			return
 		}
+		addCost := func(id int64, price *float64) {
+			if price != nil && *price >= 0 && *price <= 1e6 {
+				out = append(out, w.Fact{Kind: w.CostUSDMicros, At: at, Entity: id, Value: int64(math.Round(*price * 1e6))})
+			}
+		}
 		switch {
 		case runtime == "claude" && m.Type == "assistant" && m.Message.ID != "":
 			u := m.Message.Usage
+			// Only explicit per-message USD. Never add a cumulative session
+			// total, price a token, or mix ambiguous currencies.
+			price := u.Price
+			if price == nil {
+				price = m.Price
+			}
+			if price == nil {
+				price = m.CostUSD
+			}
+			addCost(w.Key(thread, m.Message.ID), price)
 			if min(u.Input, u.Output, u.Read, u.Create) < 0 || max(u.Input, u.Output, u.Read, u.Create) > 1e9 {
 				return
 			}
@@ -132,6 +155,7 @@ func usageFacts(f *os.File, runtime, thread string, cut, now int64) []w.Fact {
 			}
 		case runtime == "codex" && m.Type == "event_msg" && m.Payload.Type == "token_count":
 			if n := m.Payload.Info.Total.N; n > 0 && n < 1e12 {
+				addCost(w.Key(thread, n), m.Payload.Info.Last.Price)
 				out = append(out, w.Fact{Kind: w.Cumulative, At: at, Entity: w.Key(thread), Value: n})
 			}
 		}
@@ -148,8 +172,16 @@ func (d *Daemon) metricHistory(ctx context.Context, db *store.DB, s store.Metric
 	}
 	// Persisted watcher entries and typed journal changes share the same
 	// repository/number key. Ignore the journal's human-readable summary.
+	windows := map[int64]pushWindow{}
+	remember := func(p hp.SessionPR, observed int64) {
+		win := pushScope(p, observed)
+		if win.repo != "" && prwatch.Owns(s.Branch, p.Branch) && (len(windows) < 16 || windows[win.key].repo != "") && win.through > windows[win.key].through {
+			windows[win.key] = win
+		}
+	}
 	for _, p := range d.sessionPRs(s.ID) {
 		if p.Updated >= cut && p.Updated <= now {
+			remember(p, p.Updated)
 			facts = append(facts, prFacts(p, "", p.Updated)...)
 		}
 	}
@@ -165,8 +197,8 @@ func (d *Daemon) metricHistory(ctx context.Context, db *store.DB, s store.Metric
 						Session   string
 						RequestID string `json:"request_id"`
 						PR        struct {
-							Repo, State, Checks, CreatedAt, MergedAt, ClosedAt string
-							Number                                             int
+							Repo, Branch, State, Checks, CreatedAt, MergedAt, ClosedAt string
+							Number                                                     int
 						}
 					}
 				}
@@ -185,9 +217,17 @@ func (d *Daemon) metricHistory(ctx context.Context, db *store.DB, s store.Metric
 					return
 				}
 				p := e.Payload.PR
-				facts = append(facts, prFacts(hp.SessionPR{Repo: p.Repo, Number: p.Number, State: p.State, Checks: p.Checks, CreatedAt: p.CreatedAt, MergedAt: p.MergedAt, ClosedAt: p.ClosedAt}, "", e.At)...)
+				pr := hp.SessionPR{Repo: p.Repo, Branch: p.Branch, Number: p.Number, State: p.State, Checks: p.Checks, CreatedAt: p.CreatedAt, MergedAt: p.MergedAt, ClosedAt: p.ClosedAt}
+				remember(pr, e.At)
+				facts = append(facts, prFacts(pr, "", e.At)...)
 			})
 		}
+	}
+	for _, win := range windows {
+		if ctx.Err() != nil {
+			break
+		}
+		facts = append(facts, win.facts(db, s)...)
 	}
 	return append(facts, transcriptFacts(ctx, s.Session, cut, now)...)
 }
