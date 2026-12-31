@@ -161,9 +161,10 @@ type InboxItem struct {
 // inbox items in one consistent read. A decision_needed item appears both as
 // an item and as a decision_needed entry (whose item_id names it).
 type QueueResponse struct {
-	ServerID string       `json:"server_id"`
-	Entries  []QueueEntry `json:"entries"`
-	Items    []InboxItem  `json:"items"`
+	Deliveries []QueueDelivery `json:"deliveries,omitempty"`
+	ServerID   string          `json:"server_id"`
+	Entries    []QueueEntry    `json:"entries"`
+	Items      []InboxItem     `json:"items"`
 }
 
 // SummaryBuckets counts the grant's active workgroups per bucket.
@@ -207,13 +208,21 @@ type SummaryResponse struct {
 	Summary
 }
 
+// QueueDelivery is a scoped receipt. The host keeps the recovery payload.
+type QueueDelivery struct {
+	EntryID string `json:"entry_id"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+}
+
 // QueueWatchSnapshot is one /queue/watch frame: the whole queue, the items
 // and the summary, sent on connect and whenever any of them changes.
 type QueueWatchSnapshot struct {
-	Type    string       `json:"type"` // "snapshot"
-	Entries []QueueEntry `json:"entries"`
-	Items   []InboxItem  `json:"items"`
-	Summary Summary      `json:"summary"`
+	Deliveries []QueueDelivery `json:"deliveries,omitempty"`
+	Type       string          `json:"type"` // "snapshot"
+	Entries    []QueueEntry    `json:"entries"`
+	Items      []InboxItem     `json:"items"`
+	Summary    Summary         `json:"summary"`
 }
 
 // QueueAnswerRequest is POST /direct/v1/queue/{entry_id}/answer. Per kind:
@@ -416,11 +425,12 @@ func projectItem(it items.Item) InboxItem {
 
 // queueView is one grant's projection of the fresh queue, items and rows.
 type queueView struct {
-	entries []QueueEntry
-	raw     []queue.Entry // the visible entries, unprojected (for the summary)
-	items   []InboxItem
-	rows    []core.Session
-	byID    map[string]core.Session
+	deliveries []QueueDelivery
+	entries    []QueueEntry
+	raw        []queue.Entry // the visible entries, unprojected (for the summary)
+	items      []InboxItem
+	rows       []core.Session
+	byID       map[string]core.Session
 }
 
 func (s *Server) queueBackend() (QueueBackend, bool) {
@@ -447,6 +457,11 @@ func (s *Server) readQueue(ctx context.Context, l *Lease) (queueView, error) {
 		return queueView{}, err
 	}
 	v := queueView{entries: []QueueEntry{}, items: []InboxItem{}, rows: rows, byID: indexRows(rows)}
+	for _, h := range ov.Deliveries {
+		if sourceVisible(l.Grant, h.Session, h.Workgroup, v.byID) && (l.Grant.Resource.Kind == ResourceAllSessions || slices.Contains(l.Grant.Resource.Workgroups, h.Workgroup)) {
+			v.deliveries = append(v.deliveries, QueueDelivery{EntryID: h.ID, State: h.State, Reason: h.Reason})
+		}
+	}
 	for _, e := range ov.Entries {
 		if e.Dismissed || !sourceVisible(l.Grant, e.Session, e.Workgroup, v.byID) {
 			continue
@@ -525,7 +540,7 @@ func (s *Server) queueRoute(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, code, "access ended")
 		return
 	}
-	writeJSON(w, http.StatusOK, QueueResponse{ServerID: s.cfg.Authority.ServerID(), Entries: v.entries, Items: v.items})
+	writeJSON(w, http.StatusOK, QueueResponse{ServerID: s.cfg.Authority.ServerID(), Entries: v.entries, Items: v.items, Deliveries: v.deliveries})
 }
 
 // summaryRoute is GET /direct/v1/summary (read).
@@ -559,7 +574,7 @@ func (s *Server) queueWatch(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		return QueueWatchSnapshot{Type: "snapshot", Entries: v.entries, Items: v.items, Summary: summarize(l.Grant, v)}, nil
+		return QueueWatchSnapshot{Type: "snapshot", Entries: v.entries, Items: v.items, Deliveries: v.deliveries, Summary: summarize(l.Grant, v)}, nil
 	})
 }
 
@@ -605,7 +620,7 @@ func answerFields(kind string, req QueueAnswerRequest, e *queue.Entry) (map[stri
 	f := map[string]string{}
 	switch kind {
 	case queue.KindPermission:
-		if text != "" || len(req.Choice) > 0 || (req.Decision != core.SteerAllow && req.Decision != core.SteerDeny && req.Decision != core.SteerAllowSession) || req.RuntimeGeneration == "" {
+		if req.Form != nil || text != "" || len(req.Choice) > 0 || (req.Decision != core.SteerAllow && req.Decision != core.SteerDeny && req.Decision != core.SteerAllowSession) || req.RuntimeGeneration == "" {
 			return nil, bad
 		}
 		if e != nil && req.RuntimeGeneration != e.RuntimeGeneration {
@@ -649,7 +664,7 @@ func answerFields(kind string, req QueueAnswerRequest, e *queue.Entry) (map[stri
 			f[core.QueueTextField] = req.Answer
 		}
 	case queue.KindGoalInput, queue.KindDecision:
-		if text == "" || len(req.Choice) > 0 || req.Decision != "" || req.RuntimeGeneration != "" {
+		if req.Form != nil || text == "" || len(req.Choice) > 0 || req.Decision != "" || req.RuntimeGeneration != "" {
 			return nil, bad
 		}
 		f[core.QueueTextField] = req.Answer
@@ -718,12 +733,17 @@ func (s *Server) answerRoute(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if live == nil {
-				// Not open for this grant: out of scope, or gone. The daemon
-				// tells gone from recently answered; scope cannot leak through
-				// an entry that no longer exists.
+				// Only receipts visible to this grant distinguish answered
+				// from gone. Never apply a guessed or out-of-scope ID.
+				for _, h := range v.deliveries {
+					if h.EntryID == id {
+						return errAnswered
+					}
+				}
 				if sourceHidden(l, s, id) {
 					return errNotFound
 				}
+				return errAskerGone
 			}
 			fields, err := answerFields(kind, req, live)
 			if err != nil {
@@ -957,6 +977,8 @@ func (s *Server) runQueueOp(w http.ResponseWriter, l *Lease, key, bodyHash strin
 
 func (s *Server) writeQueuePrecheckErr(w http.ResponseWriter, l *Lease, err error) {
 	switch {
+	case errors.Is(err, errAnswered):
+		writeErr(w, http.StatusConflict, CodeAnswered, queueConflict(CodeAnswered))
 	case errors.Is(err, errNeedsNewerClient):
 		writeErr(w, http.StatusConflict, CodeNeedsNewerClient, queueConflict(CodeNeedsNewerClient))
 	case errors.Is(err, errAskerGone):

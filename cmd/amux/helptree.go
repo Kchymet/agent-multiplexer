@@ -147,7 +147,7 @@ are the user's alone (host terminal).`,
 and decision items, plus the workgroup summary (needs you / running / review /
 done).`,
 				Flags: []flagSpec{
-					{Name: "all", Short: "a", Usage: "also list entries you dismissed"},
+					{Name: "all", Short: "a", Usage: "also list dismissed entries and recent answer delivery states"},
 					{Name: "json", Short: "j", Usage: "print as JSON"},
 				}},
 			{Name: "questions", Args: "[--all] [--json]", Summary: "agents' open questions in full: every question, option and what each takes",
@@ -155,9 +155,9 @@ done).`,
 					{Name: "all", Short: "a", Usage: "also list questions you dismissed"},
 					{Name: "json", Short: "j", Usage: "print as JSON (each entry's form included)"},
 				}},
-			{Name: "show", Args: "<entry|item> [--json]", Summary: "one question in full, option previews included, or one global-inbox item in full"},
+			{Name: "show", Args: "<entry|item> [--json]", Summary: "show a question, inbox item or saved answer delivery status"},
 			{Name: "answer", Aliases: []string{"reply"}, Args: "<entry> [<text>...] [--choice <label>]... [--allow | --deny] | [--q <n>] --select <label|n>... [--other <text>] [--note <text>]",
-				Summary: "answer one entry; amux re-checks it is still open and delivers it",
+				Summary: "save an answer and clear the entry immediately",
 				Detail: `A question takes --choice <label> (repeat per question, "a|b" for a
 multi-select) or free text; a permission request takes --allow or --deny; a
 goal ask or decision item takes text.
@@ -167,8 +167,11 @@ also takes the form flags, with every feature of its own dialog: --q starts each
 question's group (optional for one question), --select takes an exact option
 label or a 1-based number and repeats for a multi-select, --other gives free
 text (- reads stdin), --note attaches a note where the question takes one.
-Exit codes: 3 already answered, 4 no longer open, 5 not deliverable (answer in
-the pane), 6 needs a newer client.`,
+Success means the daemon saved your answer. Delivery continues in the
+background. Check inbox ls --all or inbox show <entry> for delivery status.
+A failed delivery raises a new inbox item.
+Exit codes: 3 already answered, 4 no longer open, 5 not deliverable (older
+daemons), 6 needs a newer client.`,
 				Flags: []flagSpec{
 					{Name: "choice", Short: "c", Arg: "<label>", Repeat: true, Usage: "the option label to pick"},
 					{Name: "text", Short: "m", Arg: "<text>", Usage: "free-text answer (or give the words as operands)"},

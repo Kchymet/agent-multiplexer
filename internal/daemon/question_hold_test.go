@@ -145,6 +145,7 @@ func TestHeldQuestionAnsweredFromQueue(t *testing.T) {
 	if !r.OK {
 		t.Fatalf("answer = %+v", r)
 	}
+	processHead(t, d)
 	got := <-res
 	if got.Action != core.HoldAllow || !strings.Contains(string(got.UpdatedInput), `"answers":{"Which extras?":"Search","Which layout?":"Page"}`) {
 		t.Fatalf("hook outcome = %+v %s", got, got.UpdatedInput)
@@ -169,6 +170,7 @@ func TestHeldQuestionLegacyAnswerIsStructured(t *testing.T) {
 	if !r.OK || len(rec.sent) != 0 {
 		t.Fatalf("legacy answer = %+v, typed %q", r, rec.sent)
 	}
+	processHead(t, d)
 	if got := <-res; got.Action != core.HoldAllow || !strings.Contains(string(got.UpdatedInput), `"Which extras?":"Search, Dark"`) {
 		t.Fatalf("hook outcome = %+v %s", got, got.UpdatedInput)
 	}
@@ -251,18 +253,19 @@ func TestTypedSteerToHeldQuestion(t *testing.T) {
 		d, _ := holdDaemon(t)
 		res := startHold(d, "5")
 		waitHeld(t, d)
-		if handled, err := d.steerHeldQuestion(store.Session{ID: "m1"}, "a wake-up", true); !handled || err == nil {
+		if handled, err := d.steerHeldQuestion(context.Background(), store.Session{ID: "m1"}, "a wake-up", true); !handled || err == nil {
 			t.Fatalf("automated text: handled=%v err=%v", handled, err)
 		}
-		handled, err := d.steerHeldQuestion(store.Session{ID: "m1"}, tc.text, false)
+		handled, err := d.steerHeldQuestion(context.Background(), store.Session{ID: "m1"}, tc.text, false)
 		if !handled || err != nil {
 			t.Fatalf("%q: handled=%v err=%v", tc.text, handled, err)
 		}
+		processHead(t, d)
 		got := <-res
 		if got.Action != tc.action || !strings.Contains(string(got.UpdatedInput)+got.Reason, tc.want) {
 			t.Fatalf("%q: outcome = %+v %s", tc.text, got, got.UpdatedInput)
 		}
-		if handled, _ := d.steerHeldQuestion(store.Session{ID: "m1"}, "next", false); handled {
+		if handled, _ := d.steerHeldQuestion(context.Background(), store.Session{ID: "m1"}, "next", false); handled {
 			t.Fatal("nothing held, yet the steer was taken")
 		}
 	}
@@ -270,7 +273,7 @@ func TestTypedSteerToHeldQuestion(t *testing.T) {
 
 // TestReleasedQuestionIsAnsweredInPane pins the key-fallback gate: once a
 // held question is released (and the transcript shows it), its delivery is
-// pane — a v2 answer is refused, never typed — while a legacy answer keeps
+// pane — a v2 answer cannot be typed — while a legacy answer keeps
 // the #316 typed reply.
 func TestReleasedQuestionIsAnsweredInPane(t *testing.T) {
 	rows := []core.Session{{ID: "m1", RootID: "wg1", State: core.StateWaiting}}
@@ -292,11 +295,11 @@ func TestReleasedQuestionIsAnsweredInPane(t *testing.T) {
 	if e.Form.Delivery != harnessproto.DeliveryPane || e.Form.Deadline != 0 {
 		t.Fatalf("released delivery = %+v", e.Form)
 	}
-	a := harnessproto.FormAnswer{Version: 2, Action: harnessproto.FormActionAnswer, Answers: []harnessproto.QuestionAnswer{{ID: "q0", Selected: []int{0}}, {ID: "q1", Selected: []int{1}}}}
-	if r := d.handle(context.Background(), core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: e.ID, core.QueueFormField: formJSON(t, a)}}); r.OK || r.Code != harnessproto.CodeAnswerInPane {
-		t.Fatalf("v2 answer after release = %+v", r)
+	if r := d.handle(context.Background(), core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: e.ID, core.QueueChoiceField: "Tabs\nDark"}}); !r.OK {
+		t.Fatal(r)
 	}
-	if r := d.handle(context.Background(), core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: e.ID, core.QueueChoiceField: "Tabs\nDark"}}); !r.OK || len(rec.sent) != 1 {
-		t.Fatalf("legacy answer after release = %+v, typed %q", r, rec.sent)
+	processHead(t, d)
+	if len(rec.sent) != 1 {
+		t.Fatalf("legacy answer after release typed %q", rec.sent)
 	}
 }

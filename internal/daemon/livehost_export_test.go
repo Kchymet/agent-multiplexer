@@ -54,10 +54,14 @@ func NewLiveHostForTest(t *testing.T) *LiveHost {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = db.Close()
+	d.answers = db
+	d.answerWake = make(chan struct{}, 1)
+	t.Cleanup(func() { db.Close() })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { d.pollLoop(ctx); close(done) }()
+	answersDone := make(chan struct{})
+	go func() { defer close(answersDone); d.answerLoop(ctx) }()
+	go func() { d.pollLoop(ctx); <-answersDone; close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
 	return &LiveHost{d: d, eng: eng, credential: cred}
 }

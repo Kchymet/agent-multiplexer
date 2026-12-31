@@ -110,6 +110,10 @@ func (e *composerBusyError) Error() string {
 
 // typedRequest is one piece of text for an agent's composer.
 type typedRequest struct {
+	// beforeInput lets a durable sender distinguish a busy composer from
+	// any refusal after keystrokes (including selector dismissal).
+	beforeInput func()
+
 	harness  agent.Harness
 	session  store.Session
 	instance engine.Instance
@@ -204,6 +208,9 @@ func (d *Daemon) deliverTyped(ctx context.Context, req typedRequest) error {
 	}
 	if !observable {
 		// The engine cannot show amux this pane, so there is nothing to check.
+		if req.beforeInput != nil {
+			req.beforeInput()
+		}
 		d.typeBlind(req, dismiss)
 		return nil
 	}
@@ -223,6 +230,9 @@ func (d *Daemon) deliverTyped(ctx context.Context, req typedRequest) error {
 	boot := d.bootRemaining(obs)
 
 	if dismiss {
+		if req.beforeInput != nil {
+			req.beforeInput()
+		}
 		req.instance.InputSequence([]engine.InputStep{{Bytes: append([]byte(nil), req.keys.DismissQuestion...)}})
 	}
 	readable := func(p composer.Pane) bool { return p.State == composer.Free || p.State == composer.Draft }
@@ -254,6 +264,9 @@ func (d *Daemon) deliverTyped(ctx context.Context, req typedRequest) error {
 	submit := req.payload[n-1]
 	runes := typedRunes(req.keys, text)
 	d.holdUntilBooted(text)
+	if req.beforeInput != nil {
+		req.beforeInput()
+	}
 	req.instance.InputSequence(text)
 
 	// The text is in the composer now, so the check that decides its fate runs

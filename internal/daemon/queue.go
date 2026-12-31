@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
-	"amux/internal/access"
 	"amux/internal/agent"
 	"amux/internal/claudegoal"
 	"amux/internal/codexapp"
@@ -40,23 +40,20 @@ const (
 	codeAnswered  = "answered"   // someone already answered it
 )
 
-// queueAnsweredTTL is how long an answered entry keeps answering "answered"
-// (rather than "asker_gone") to a second answer.
+// queueAnsweredTTL bounds the in-memory cache of durable answer IDs.
 const queueAnsweredTTL = 10 * time.Minute
 
 // maxQueueBodyRunes bounds an entry's body (question text, goal note).
 const maxQueueBodyRunes = 4000
 
-// queueState is the daemon's only queue memory: entries the user hid and
+// queueState caches entries the user hid and
 // entries recently answered. Both are keyed by deterministic entry id, so a new
 // question (a new tool call, request or ask) is a new entry.
 type queueState struct {
 	mu        sync.Mutex
 	dismissed map[string]time.Time
 	answered  map[string]time.Time
-	// claims are entries whose first accepted answer is being delivered: a
-	// second answer meanwhile is "answered" (first answer wins), and a failed
-	// delivery releases the claim so the entry is open again.
+	// claims cover validation and commit. SQLite arbitrates across restarts.
 	claims map[string]harnessproto.FormClaim
 }
 
@@ -282,9 +279,15 @@ func (d *Daemon) openPermissionsFor(id string, s store.Session) []queuePermissio
 			return
 		}
 		seen[p.RequestID] = true
-		if gen, err := d.bindPermissionRequest(id, p.RequestID); err == nil {
-			p.Generation = gen
+		// Do not block a queue read behind the delivery of this request.
+		if gen := d.permissions.answerGeneration(id); gen != "" && d.answerRecorded(queue.EntryID(queue.KindPermission, id, gen, p.RequestID)) {
+			return
 		}
+		gen, err := d.bindPermissionRequest(id, p.RequestID)
+		if err != nil {
+			return
+		}
+		p.Generation = gen
 		out = append(out, p)
 	}
 	if d.codex != nil {
@@ -401,12 +404,10 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []q
 		}
 		base := queue.Entry{Session: row.ID, SessionTitle: row.Title, Workgroup: workgroup}
 		h := agent.HarnessFor(sess.Agent)
-		gen := ""
+		gen := d.permissions.answerGeneration(row.ID)
+		identity := questionIdentity(sess)
 		perms := src.perms(row.ID, sess)
 		for _, p := range perms {
-			if p.Generation != "" {
-				gen = p.Generation
-			}
 			e := base
 			e.Kind = queue.KindPermission
 			e.ID = queue.EntryID(queue.KindPermission, row.ID, p.Generation, p.RequestID)
@@ -425,7 +426,7 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []q
 				e := base
 				e.Kind = queue.KindQuestion
 				e.ID = queue.EntryID(queue.KindQuestion, row.ID, gen, "codex-input", in.RequestID)
-				e.RequestID = in.RequestID
+				e.RequestID, e.RuntimeGeneration = in.RequestID, gen
 				f := in.Form
 				e.Form = &f
 				e.Title = boundRunes(f.Questions[0].Question, 200)
@@ -443,7 +444,7 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []q
 				asked = true
 				e := base
 				e.Kind = queue.KindQuestion
-				e.ID = queue.EntryID(queue.KindQuestion, row.ID, gen, q.ToolUseID)
+				e.ID = queue.EntryID(queue.KindQuestion, row.ID, identity, q.ToolUseID)
 				e.ToolUseID, e.Questions = q.ToolUseID, q.Questions
 				e.Title = boundRunes(q.Questions[0].Question, 200)
 				if len(q.Questions) > 1 {
@@ -451,7 +452,7 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []q
 				}
 				if f := q.form(); len(f.Questions) > 0 {
 					f.Delivery = d.formDelivery(h, sess, q.ToolUseID, f)
-					if hq, ok := d.holds.get(row.ID, q.ToolUseID); ok && hq.held() {
+					if hq, ok := d.holds.get(row.ID, q.ToolUseID); ok && d.holds.isHeld(row.ID, q.ToolUseID) {
 						f.Deadline = hq.deadline.UnixMilli()
 					}
 					e.Form = &f
@@ -460,7 +461,7 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []q
 				entries = append(entries, e)
 			}
 		}
-		if held := heldQuestionEntries(d.holds.heldFor(row.ID), base, gen, seenCalls); len(held) > 0 {
+		if held := heldQuestionEntries(d.holds.heldFor(row.ID), base, identity, seenCalls); len(held) > 0 {
 			asked = true
 			entries = append(entries, held...)
 		}
@@ -474,7 +475,7 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []q
 			} else if st.Status == claudegoal.StatusInput {
 				e := base
 				e.Kind = queue.KindGoalInput
-				e.ID = queue.EntryID(queue.KindGoalInput, row.ID, fmt.Sprint(st.Created), fmt.Sprint(st.Updated), st.Note)
+				e.ID = queue.EntryID(queue.KindGoalInput, row.ID, identity, fmt.Sprint(st.Created), fmt.Sprint(st.Updated), st.Note)
 				e.Title = boundRunes(firstNonEmpty(st.Note, "the coordinator needs your input"), 200)
 				e.Body = boundRunes(st.Note, maxQueueBodyRunes)
 				e.Created = st.Updated
@@ -495,7 +496,7 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []q
 			continue
 		}
 		entries = append(entries, queue.Entry{
-			ID: queue.EntryID(queue.KindDecision, it.ID), Kind: queue.KindDecision,
+			ID: decisionID(it), Kind: queue.KindDecision,
 			Session: it.Source, Workgroup: it.Workgroup, Item: it.ID,
 			Title: it.Title, Body: boundRunes(it.Detail, maxQueueBodyRunes), Suggest: it.Suggest,
 			PRs: it.PRs, Links: it.Links, Created: it.Created,
@@ -577,7 +578,7 @@ func (d *Daemon) queueOverview(fields map[string]string) queue.Overview {
 	out := entries[:0]
 	for _, e := range entries {
 		live[e.ID] = true
-		if d.queue.wasAnswered(e.ID, time.Now()) {
+		if d.answerRecorded(e.ID) {
 			continue // answered; gone once the runtime records it
 		}
 		e.Dismissed = d.queue.isDismissed(e.ID)
@@ -598,6 +599,13 @@ func (d *Daemon) queueOverview(fields map[string]string) queue.Overview {
 		Summary: queue.Summarize(rows, out), Errors: errs,
 	}
 	if all {
+		if d.answers != nil {
+			var err error
+			ov.Deliveries, err = d.answers.Deliveries("")
+			if err != nil {
+				ov.Errors = append(ov.Errors, err.Error())
+			}
+		}
 		src := d.queueSources()
 		if src.closed != nil {
 			list, more, err := src.closed(maxClosedInboxItems)
@@ -625,9 +633,7 @@ func (d *Daemon) findQueueEntry(id string) (queue.Entry, bool) {
 }
 
 // handleQueueAction serves ActionQueueAnswer and ActionQueueDismiss on the
-// host path (the user). Every effect is an existing verb the daemon already
-// guards: a steer (prompt or permission) to the asking session, or an item
-// state change recorded as the host's.
+// host path. Answer success means durable acceptance.
 func (d *Daemon) handleQueueAction(ctx context.Context, a core.Action) core.Result {
 	id := strings.TrimSpace(a.Fields[core.QueueEntryField])
 	if id == "" {
@@ -636,12 +642,12 @@ func (d *Daemon) handleQueueAction(ctx context.Context, a core.Action) core.Resu
 	now := time.Now()
 	e, found := d.findQueueEntry(id)
 	if found && a.Fields[core.QueueSessionField] != "" && a.Fields[core.QueueSessionField] != e.Session {
-		found = false // not this session's question: never answer across sessions
+		return goneAnswer() // not this session's question: never answer across sessions
 	}
-	if !found || d.queue.wasAnswered(id, now) {
+	if answered := d.answerRecorded(id); !found || answered {
 		// Answered by amux: the runtime may not have recorded the answer yet,
 		// so the entry can still derive, but it must not be answered twice.
-		if d.queue.wasAnswered(id, now) {
+		if answered {
 			return core.Result{Type: "result", Code: codeAnswered, Error: fmt.Sprintf("queue entry %s was already answered", id)}
 		}
 		return core.Result{Type: "result", Code: codeAskerGone, Error: fmt.Sprintf("queue entry %s is no longer open (the question was answered, replaced or its session went away); `amux inbox ls` shows what is open, and you can still prompt the session directly", id)}
@@ -668,17 +674,13 @@ func (d *Daemon) handleQueueAction(ctx context.Context, a core.Action) core.Resu
 			id, c.By, time.UnixMilli(c.At).Format(time.Kitchen))}
 	}
 	defer d.queue.unclaim(id)
-	res := d.answerQueueEntry(ctx, e, a.Fields)
-	if res.OK {
-		d.queue.markAnswered(id, now)
-	}
-	return res
+	return d.acceptAnswer(ctx, e, a.Fields)
 }
 
 // formDelivery is how amux delivers an answer to an open form right now
 // (harnessproto.Delivery*). Without a structured channel or a verified key
-// path for this prompt it is DeliveryPane: a v2 answer is refused with
-// answer_in_pane, while a legacy answer keeps the legacy typed reply.
+// path for this prompt it is DeliveryPane: a v2 answer requires manual recovery,
+// while a legacy answer keeps the legacy typed reply.
 //
 // Driving Claude's drawn dialog by keys (DeliveryKeys, §4.2) stays gated off
 // until its screens are captured from a real Claude Code and the dialog
@@ -704,6 +706,9 @@ func questionAnswer(e queue.Entry, f map[string]string) (a harnessproto.FormAnsw
 		if err := dec.Decode(&a); err != nil {
 			return a, false, fail("invalid form answer: %v", err)
 		}
+		if dec.Decode(new(any)) != io.EOF {
+			return a, false, fail("trailing data in form answer")
+		}
 		if err := harnessproto.ValidateAnswer(*e.Form, a); err != nil {
 			return a, false, fail("%v", err)
 		}
@@ -726,91 +731,6 @@ func questionAnswer(e queue.Entry, f map[string]string) (a harnessproto.FormAnsw
 		return a, true, fail("%v (choice must name the question's option labels, one line per question, | between labels of a multi-select)", err)
 	}
 	return a, true, core.Result{OK: true}
-}
-
-// deliverQuestion delivers a question entry's answer. Without a structured or
-// key channel, a legacy answer keeps the legacy typed reply (#316: Esc on the
-// selector, then the reply as the user's prompt), which is exactly what legacy
-// clients have always done; a v2 answer is refused rather than flattened.
-func (d *Daemon) deliverQuestion(ctx context.Context, e queue.Entry, f map[string]string) core.Result {
-	a, legacy, res := questionAnswer(e, f)
-	if !res.OK {
-		return res
-	}
-	if e.Form == nil {
-		choices := queue.ParseChoices(f[core.QueueChoiceField])
-		if !queue.ValidChoices(e.Questions, choices) {
-			return fail("choice must name the question's option labels, one line per question (| between labels of a multi-select)")
-		}
-		reply := queue.FormatAnswer(e.Questions, choices, strings.TrimSpace(f[core.QueueTextField]))
-		if reply == "" {
-			return fail("an answer needs -f %s=<label> or -f %s=<text>", core.QueueChoiceField, core.QueueTextField)
-		}
-		return d.queuePrompt(ctx, e.Session, reply)
-	}
-	outcome := harnessproto.QuestionAnswered
-	if a.Action == harnessproto.FormActionCancel {
-		outcome = harnessproto.QuestionCancelled
-	}
-	switch e.Form.Delivery {
-	case harnessproto.DeliveryStructured, harnessproto.DeliveryKeys:
-		res := d.deliverForm(ctx, e, a)
-		if res.OK {
-			d.questionWatch.noteOutcome(e.ID, outcome)
-		}
-		return res
-	}
-	if !legacy {
-		return core.Result{Type: "result", Code: harnessproto.CodeAnswerInPane,
-			Error: fmt.Sprintf("amux cannot deliver an answer to queue entry %s right now; answer it in the agent's pane", e.ID)}
-	}
-	res = d.queuePrompt(ctx, e.Session, typedReply(*e.Form, a))
-	if res.OK {
-		// The legacy typed reply dismisses the selector (#316) and sends the
-		// reply as a prompt: the question itself is declined.
-		d.questionWatch.noteOutcome(e.ID, harnessproto.QuestionCancelled)
-	}
-	return res
-}
-
-// deliverForm delivers a v2 answer through the form's channel.
-func (d *Daemon) deliverForm(ctx context.Context, e queue.Entry, a harnessproto.FormAnswer) core.Result {
-	switch e.Form.Source {
-	case harnessproto.FormSourceCodexUserInput:
-		return d.deliverCodexInput(e, a)
-	case harnessproto.FormSourceClaudeAsk:
-		if e.Form.Delivery == harnessproto.DeliveryStructured {
-			if err := d.holdAnswer(e.Session, e.ToolUseID, a); err != nil {
-				return core.Result{Type: "result", Code: harnessproto.CodeDeliveryFailed,
-					Error: fmt.Sprintf("queue entry %s: %v; it is open in the agent's pane now", e.ID, err)}
-			}
-			return ok()
-		}
-	}
-	return core.Result{Type: "result", Code: harnessproto.CodeDeliveryFailed, Error: "no delivery channel for this question"}
-}
-
-// deliverCodexInput answers a structured Codex request-user-input on its own
-// JSON-RPC id. A request already answered (by us or the native TUI) or gone
-// is reported as such; nothing is typed.
-func (d *Daemon) deliverCodexInput(e queue.Entry, a harnessproto.FormAnswer) core.Result {
-	var sup *codexapp.Supervisor
-	if d.codex != nil {
-		sup, _ = d.codex.Get(e.Session)
-	}
-	if sup == nil {
-		return core.Result{Type: "result", Code: codeAskerGone, Error: fmt.Sprintf("queue entry %s: the Codex runtime is gone", e.ID)}
-	}
-	err := sup.AnswerUserInput(e.RequestID, a)
-	switch {
-	case err == nil:
-		return ok()
-	case codexapp.IsDuplicate(err):
-		return core.Result{Type: "result", Code: codeAnswered, Error: fmt.Sprintf("queue entry %s was already answered", e.ID)}
-	case codexapp.IsStale(err):
-		return core.Result{Type: "result", Code: codeAskerGone, Error: fmt.Sprintf("queue entry %s is no longer open", e.ID)}
-	}
-	return core.Result{Type: "result", Code: harnessproto.CodeDeliveryFailed, Error: fmt.Sprintf("queue entry %s: %v", e.ID, err)}
 }
 
 // typedReply renders an answer as the legacy typed reply: the chosen labels
@@ -841,63 +761,6 @@ func typedReply(f harnessproto.Form, a harnessproto.FormAnswer) string {
 	return queue.FormatAnswer(qs, choices, text)
 }
 
-// answerQueueEntry delivers one answer per the entry's kind.
-func (d *Daemon) answerQueueEntry(ctx context.Context, e queue.Entry, f map[string]string) core.Result {
-	text := strings.TrimSpace(f[core.QueueTextField])
-	switch e.Kind {
-	case queue.KindPermission:
-		decision := f[core.SteerDecision]
-		if decision != core.SteerAllow && decision != core.SteerDeny && decision != core.SteerAllowSession {
-			return fail("a permission answer needs -f %s=allow|deny|allow_session", core.SteerDecision)
-		}
-		if e.RuntimeGeneration == "" {
-			return core.Result{Type: "result", Code: codeAskerGone, Error: fmt.Sprintf("permission request %s has no live runtime to answer", e.RequestID)}
-		}
-		return d.handle(ctx, core.Action{Action: core.ActionSteer, ID: e.Session, Fields: map[string]string{
-			core.SteerVerb: core.SteerPermission, core.SteerDecision: decision,
-			core.SteerRequestID: e.RequestID, access.RuntimeGenerationField: e.RuntimeGeneration,
-		}})
-	case queue.KindQuestion:
-		return d.deliverQuestion(ctx, e, f)
-	case queue.KindGoalInput:
-		if text == "" {
-			return fail("an answer needs -f %s=<text>", core.QueueTextField)
-		}
-		return d.queuePrompt(ctx, e.Session, text)
-	case queue.KindDecision:
-		if text == "" {
-			return fail("an answer needs -f %s=<text>", core.QueueTextField)
-		}
-		res := d.queueItemState(ctx, e, items.VerbDone, "answered: "+boundRunes(text, items.MaxNoteRunes-len("answered: ")))
-		if !res.OK {
-			return res
-		}
-		// Deliver the answer to the source when it can still act on it; the
-		// item records the answer either way.
-		if src, found, err := lookupSession(e.Session); err == nil && found && !src.Archived {
-			msg := fmt.Sprintf("The user answered your decision item %s %q:\n\n%s", e.Item, e.Title, text)
-			if r := d.queuePrompt(ctx, e.Session, msg); !r.OK {
-				return core.Result{Type: "result", OK: true, Error: "the item is done, but the answer was not delivered: " + r.Error}
-			}
-		}
-		return ok()
-	}
-	return fail("unknown queue entry kind %q", e.Kind)
-}
-
-// queuePrompt delivers text to a session as the user's own prompt. A prompt
-// to a Claude session sitting on an AskUserQuestion selector first dismisses it
-// (#316), so the text lands as the answer; a stopped session is started by it.
-func (d *Daemon) queuePrompt(ctx context.Context, id, text string) core.Result {
-	if d.queuePromptFn != nil {
-		return d.queuePromptFn(ctx, id, text)
-	}
-	return d.handle(ctx, core.Action{Action: core.ActionSteer, ID: id, Fields: map[string]string{
-		core.SteerVerb: core.SteerPrompt, core.SteerText: text,
-	}})
-}
-
-// queueItemState moves a decision item as the host (the user).
 func (d *Daemon) queueItemState(ctx context.Context, e queue.Entry, verb, note string) core.Result {
 	return d.handleItemAction(itemsvc.WithHost(ctx), core.Action{Action: core.ActionItemState, ID: items.GlobalInbox(), Fields: map[string]string{
 		core.ItemIDField: e.Item, core.ItemStateField: verb, core.ItemNoteField: note,
@@ -910,6 +773,9 @@ func boundedOverview(o queue.Overview) queue.Overview {
 	fits := func() bool {
 		b, err := json.Marshal(o)
 		return err == nil && len(b) <= sessionrpc.MaxResponseBody-512
+	}
+	if !fits() {
+		o.Deliveries = nil
 	}
 	// Closed items (history, uncounted) go first.
 	if !fits() && len(o.Closed) > 0 {
@@ -971,4 +837,11 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func questionIdentity(s store.Session) string {
+	if s.Created == 0 {
+		return ""
+	}
+	return fmt.Sprint(s.Created)
 }

@@ -221,14 +221,14 @@ func (d *Daemon) holdQuestion(ctx context.Context, session string, fields map[st
 	defer tick.Stop()
 	for {
 		d.holds.mu.Lock()
-		res := h.result
+		res, expires := h.result, h.deadline
 		d.holds.mu.Unlock()
 		if res != nil {
 			return *res
 		}
 		now := time.Now()
 		switch {
-		case !now.Before(h.deadline):
+		case !now.Before(expires):
 			d.holds.finish(session, toolUseID, release(), now)
 			continue
 		case !d.lastHumanInput(session).Equal(h.humanMark):
@@ -236,11 +236,11 @@ func (d *Daemon) holdQuestion(ctx context.Context, session string, fields map[st
 			d.holds.finish(session, toolUseID, release(), now)
 			continue
 		case !now.Before(deadline):
-			return core.QuestionHoldResult{Action: core.HoldWait, Deadline: h.deadline.UnixMilli()}
+			return core.QuestionHoldResult{Action: core.HoldWait, Deadline: expires.UnixMilli()}
 		}
 		select {
 		case <-ctx.Done():
-			return core.QuestionHoldResult{Action: core.HoldWait, Deadline: h.deadline.UnixMilli()}
+			return core.QuestionHoldResult{Action: core.HoldWait, Deadline: expires.UnixMilli()}
 		case <-h.changed:
 		case <-tick.C:
 		}
@@ -255,7 +255,7 @@ func (d *Daemon) releaseHold(session, toolUseID string) bool {
 // holdAnswer resolves a held call with a form answer: allow with the answers
 // (and annotations) merged into the call's original input, or deny with the
 // dismissal as the reason.
-func (d *Daemon) holdAnswer(session, toolUseID string, a harnessproto.FormAnswer) error {
+func (d *Daemon) holdAnswer(session, toolUseID string, deadline int64, a harnessproto.FormAnswer) error {
 	h, ok := d.holds.get(session, toolUseID)
 	if !ok {
 		return errHoldGone
@@ -264,9 +264,15 @@ func (d *Daemon) holdAnswer(session, toolUseID string, a harnessproto.FormAnswer
 	if err != nil {
 		return err
 	}
-	if !d.holds.finish(session, toolUseID, r, time.Now()) {
+	human := d.lastHumanInput(session)
+	d.holds.mu.Lock()
+	defer d.holds.mu.Unlock()
+	now := time.Now()
+	if d.holds.m[holdKey(session, toolUseID)] != h || !h.held() || h.deadline.UnixMilli() != deadline || !now.Before(h.deadline) || !human.Equal(h.humanMark) {
 		return errHoldGone
 	}
+	h.result, h.finished = &r, now
+	close(h.changed)
 	return nil
 }
 
@@ -379,7 +385,7 @@ func heldQuestionEntries(holds []*heldQuestion, base queue.Entry, gen string, se
 // dismissal carrying the text as the user's reply. amux's own text (wake-ups,
 // nudges) never touches the user's question. handled is false when nothing
 // is held.
-func (d *Daemon) steerHeldQuestion(sess store.Session, text string, automated bool) (handled bool, err error) {
+func (d *Daemon) steerHeldQuestion(ctx context.Context, sess store.Session, text string, automated bool) (handled bool, err error) {
 	held := d.holds.heldFor(sess.ID)
 	if len(held) == 0 {
 		return false, nil
@@ -392,15 +398,20 @@ func (d *Daemon) steerHeldQuestion(sess store.Session, text string, automated bo
 	if !ok {
 		a = harnessproto.FormAnswer{Version: harnessproto.FormVersion, Action: harnessproto.FormActionCancel, Message: text}
 	}
-	if err := d.holdAnswer(sess.ID, h.toolUseID, a); err != nil {
+	// A normal steer can answer the local hook as well. Use exactly
+	// the same identity and durable claim as a queue or cloud answer.
+	group := sess.RootID
+	if sess.Role() == store.RoleCoordinator {
+		group = sess.ID
+	}
+	entries := heldQuestionEntries([]*heldQuestion{h}, queue.Entry{Session: sess.ID, Workgroup: group}, questionIdentity(sess), nil)
+	raw, err := json.Marshal(a)
+	if err != nil {
 		return true, err
 	}
-	id := queue.EntryID(queue.KindQuestion, sess.ID, "", h.toolUseID)
-	d.queue.markAnswered(id, time.Now())
-	outcome := harnessproto.QuestionAnswered
-	if a.Action == harnessproto.FormActionCancel {
-		outcome = harnessproto.QuestionCancelled
+	r := d.acceptAnswer(ctx, entries[0], map[string]string{core.QueueFormField: string(raw)})
+	if !r.OK {
+		return true, errors.New(r.Error)
 	}
-	d.questionWatch.noteOutcome(id, outcome)
 	return true, nil
 }

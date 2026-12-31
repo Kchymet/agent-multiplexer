@@ -29,7 +29,7 @@ coordinator archived/deleted ──carry-over──▶ global inbox
 - `decision_needed` items in the global inbox also appear in the user's
   **question queue** (`amux inbox`, [direct-console.md](direct-console.md) §4).
   The user answers one there (the answer is recorded on the item and delivered
-  to its source) or acknowledges it (`amux inbox ack <item>`); only a
+  as described in [answer delivery](#answer-delivery)) or acknowledges it (`amux inbox ack <item>`); only a
   **host** acknowledgment lets the overseer create a workgroup from the item
   (`history[].host`).
 
@@ -186,3 +186,26 @@ has it triage its inbox first, and if items are still open, ask the user
   method takes the acting session id and applies the access rules.
 - `internal/daemon/items.go` — session RPC and host handlers, the bounded
   list response, wake rendering and delivery to the global inbox owner.
+
+## Answer delivery
+
+`amux inbox answer` validates and saves one answer. On success the question
+leaves the active inbox immediately. A decision closes in the same database
+transaction. An escalated decision goes to the coordinator that escalated
+it when that coordinator is still identifiable and active. Otherwise the
+original source receives it. Reopening a closed decision creates a fresh
+answer identity.
+
+Use `amux inbox ls --all` for the last 100 answers and
+`amux inbox show <entry>` for one. Both support `--json`. Delivery states
+are `delivering`, `delivered` and `failed`. The session journal records
+terminal outcomes. A permanent failure creates one outstanding global
+inbox item. On a host terminal, show the failure item or the original entry
+to recover the saved answer, including a structured form as JSON.
+Treat this output as private. When delivery is unconfirmed, **check the
+pane and transcript before resending**. The original answer may have arrived.
+
+The store clears successful payloads on delivery. History is eligible for
+cleanup after 30 days. Failed payloads remain available while the recovery
+item is active. The overview, direct API and agent-visible item contain no
+saved recovery payload. See [steering](steering.md#saved-inbox-answers).

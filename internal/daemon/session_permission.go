@@ -324,3 +324,15 @@ func (g *runtimePermissionGate) consume(subject, generation, requestID string, h
 	}
 	return deliver()
 }
+
+// answerGeneration is a snapshot, never authority to write. Revalidate
+// under session admission at delivery. Queue reads must not wait behind a
+// permission write holding the subject lock.
+func (g *runtimePermissionGate) answerGeneration(id string) string {
+	if g == nil {
+		return ""
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.runtimes[id].generation
+}

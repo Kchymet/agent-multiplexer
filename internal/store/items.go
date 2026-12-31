@@ -90,18 +90,9 @@ func (d *DB) RaiseItem(source, workgroup, recipient string, r items.Raise, now i
 			Raised: 1, Created: now, Updated: now, Unnotified: true,
 			History: []items.Event{{At: now, By: source, Action: items.EventRaised, To: recipient}},
 		}
-		for attempt := 0; ; attempt++ {
-			it.ID = items.NewID()
-			var n int
-			if err := q.QueryRow(`SELECT COUNT(*) FROM items WHERE id=?`, it.ID).Scan(&n); err != nil {
-				return err
-			}
-			if n == 0 {
-				break
-			}
-			if attempt > 8 {
-				return fmt.Errorf("could not mint a unique item id")
-			}
+		it.ID, err = uniqueItemID(q)
+		if err != nil {
+			return err
 		}
 		created = true
 		return putItem(q, it)
@@ -386,4 +377,20 @@ func scanItem(row *sql.Row) (items.Item, bool, error) {
 		return items.Item{}, false, fmt.Errorf("decode item: %w", err)
 	}
 	return it, true, nil
+}
+
+func uniqueItemID(q querier) (string, error) {
+	for attempt := 0; ; attempt++ {
+		id := items.NewID()
+		var n int
+		if err := q.QueryRow(`SELECT COUNT(*) FROM items WHERE id=?`, id).Scan(&n); err != nil {
+			return "", err
+		}
+		if n == 0 {
+			return id, nil
+		}
+		if attempt > 8 {
+			return "", fmt.Errorf("could not mint a unique item id")
+		}
+	}
 }

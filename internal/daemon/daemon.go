@@ -280,6 +280,8 @@ type Daemon struct {
 	// queue remembers the user's dismissals and recent answers of question
 	// queue entries (queue.go); queueSourcesFn replaces what deriving it reads
 	// (tests only).
+	answers        *store.DB
+	answerWake     chan struct{}
 	queue          queueState
 	queueSourcesFn func() queueSources
 	// queuePromptFn, when non-nil, replaces the typed delivery of a queue
@@ -485,6 +487,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 		d.drainServingConnections()
 		d.joinShutdown("run workers", runWG.Wait)
+		if d.answers != nil {
+			d.answers.Close()
+		}
 		// Deferred effects may enter the same admission locks used by completion
 		// cleanup. Join them before sessionRuntime.close takes dispatch ownership
 		// and waits for completion owners, avoiding an inverted shutdown wait.
@@ -577,6 +582,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 	}
 	authorityOwned = true
+	d.answers, err = store.Open()
+	if err != nil {
+		return fmt.Errorf("open inbox delivery store: %w", err)
+	}
+	d.answerWake = make(chan struct{}, 1)
 	if err := d.ensureHostCredential(ctx, time.Now()); err != nil {
 		return fmt.Errorf("provision host credential: %w", err)
 	}
@@ -646,6 +656,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	})
 
 	startRunWorker(func() { d.pollLoop(ctx) })
+	startRunWorker(func() { d.answerLoop(ctx) })
 	if d.directSupervisor != nil {
 		startRunWorker(func() { d.directSupervisor(ctx) })
 	}

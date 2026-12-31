@@ -163,6 +163,13 @@ func inboxItemShow(args []string, w io.Writer) error {
 	if !ok {
 		return fmt.Errorf("no global inbox item %s (amux inbox items --all lists them)", args[0])
 	}
+	if !sessionContextRestricted() {
+		if delivery, found, err := deliveryByID(it.ID); err != nil {
+			return err
+		} else if found && delivery.Answer != "" {
+			it.Detail += fmt.Sprintf("\nSaved answer %q", delivery.Answer)
+		}
+	}
 	if asJSON {
 		b, err := json.MarshalIndent(it, "", "  ")
 		if err != nil {

@@ -4,12 +4,13 @@ package core
 // user, from any session, in one place — open AskUserQuestion prompts,
 // permission requests, coordinators' `amux agent goal ask` questions, and
 // decision_needed items in the global inbox. Live entries are derived by the
-// daemon from runtime state at read time; nothing stores them.
+// daemon from runtime state at read time. Accepted answers are durable.
 const (
 	// QueryQueue reads the queue, its counts, the global inbox counts and the
 	// workgroup summary (queue.Overview). Host, the admin console (read-only)
 	// and the overseer may read it. Fields (optional): QueueAllField "1" also
-	// lists dismissed entries.
+	// lists dismissed entries and recent deliveries. An explicit entry ID on
+	// the host connection requests a single delivery and its recovery text.
 	QueryQueue = "queue"
 	// ActionQueueAnswer answers one entry; the daemon delivers the answer to the
 	// asking session on the host's (the user's) authority after re-checking the

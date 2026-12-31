@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"amux/internal/claudegoal"
 	"amux/internal/codexapp"
@@ -80,6 +79,7 @@ func TestQueueLegacyAnswerKeepsTypedReply(t *testing.T) {
 		t.Fatal("a partial multi-question answer was accepted")
 	}
 	res := d.handle(ctx, core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: id, core.QueueChoiceField: "api|web\nyes"}})
+	processHead(t, d)
 	if !res.OK || len(rec.sent) != 1 || rec.sent[0] != "m1: Scope: api, web\nShip: yes" {
 		t.Fatalf("legacy answer = %+v, sent %q", res, rec.sent)
 	}
@@ -90,7 +90,7 @@ func TestQueueLegacyAnswerKeepsTypedReply(t *testing.T) {
 	}
 }
 
-func TestQueueFormAnswerRefusedWithoutChannel(t *testing.T) {
+func TestQueueFormAnswerFailsWithoutChannel(t *testing.T) {
 	rows := []core.Session{{ID: "m1", RootID: "wg1", State: core.StateWaiting}}
 	qs := map[string][]openQuestion{"m1": {{ToolUseID: "tu1", Questions: []queue.Question{{Question: "Which?", Options: []queue.Option{{Label: "A"}, {Label: "B"}}}}}}}
 	d := fakeQueueDaemon(t, rows, nil, qs, nil, nil)
@@ -98,17 +98,21 @@ func TestQueueFormAnswerRefusedWithoutChannel(t *testing.T) {
 	d.queuePromptFn = rec.fn
 	id := d.queueOverview(nil).Entries[0].ID
 	a := harnessproto.FormAnswer{Version: 2, Action: harnessproto.FormActionAnswer, Answers: []harnessproto.QuestionAnswer{{ID: "q0", Selected: []int{1}}}}
-	res := d.handle(context.Background(), core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: id, core.QueueFormField: formJSON(t, a)}})
-	if res.OK || res.Code != harnessproto.CodeAnswerInPane || len(rec.sent) != 0 {
-		t.Fatalf("v2 answer without a channel = %+v (sent %q)", res, rec.sent)
-	}
 	// Invalid and unknown-key answers are refused before delivery.
 	for _, raw := range []string{`{"version":2,"action":"answer"}`, `{"version":2,"action":"cancel","x":1}`, `not json`} {
 		if res := d.handle(context.Background(), core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: id, core.QueueFormField: raw}}); res.OK || res.Code == harnessproto.CodeAnswerInPane {
 			t.Errorf("%s: %+v", raw, res)
 		}
 	}
-	// The entry stays open after every refusal (no claim left behind).
+	res := d.handle(context.Background(), core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: id, core.QueueFormField: formJSON(t, a)}})
+	if !res.OK {
+		t.Fatal(res)
+	}
+	processHead(t, d)
+	history, err := d.answers.Deliveries(id)
+	if err != nil || len(history) != 1 || history[0].State != "failed" || len(rec.sent) != 0 {
+		t.Fatal(history, err, rec.sent)
+	}
 	if c, held := d.queue.claimOf(id); held {
 		t.Fatalf("claim left behind: %+v", c)
 	}
@@ -123,32 +127,16 @@ func TestQueueFirstAnswerWins(t *testing.T) {
 	ctx := context.Background()
 	id := d.queueOverview(nil).Entries[0].ID
 
-	first := make(chan core.Result, 1)
-	go func() {
-		first <- d.handle(ctx, core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: id, core.QueueChoiceField: "A", core.QueueByField: "direct:cl_1"}})
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, held := d.queue.claimOf(id); held {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("first answer never claimed the entry")
-		}
-		time.Sleep(time.Millisecond)
-	}
-	// The overview shows who is answering.
-	if e := d.queueOverview(nil).Entries[0]; e.Form == nil || e.Form.Claim == nil || e.Form.Claim.By != "direct:cl_1" {
-		t.Fatalf("claim not shown: %+v", e.Form)
+	first := d.handle(ctx, core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: id, core.QueueChoiceField: "A"}})
+	if !first.OK || len(d.queueOverview(nil).Entries) != 0 {
+		t.Fatalf("accepted: %+v", first)
 	}
 	second := d.handle(ctx, core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: id, core.QueueChoiceField: "B"}})
 	if second.OK || second.Code != codeAnswered {
 		t.Fatalf("second answer = %+v, want %s", second, codeAnswered)
 	}
 	close(rec.block)
-	if r := <-first; !r.OK {
-		t.Fatalf("first answer = %+v", r)
-	}
+	processHead(t, d)
 	if len(rec.sent) != 1 || rec.sent[0] != "m1: A" {
 		t.Fatalf("delivered %q", rec.sent)
 	}
@@ -167,10 +155,10 @@ func TestSteerAnswerBindsSession(t *testing.T) {
 		t.Fatalf("cross-session answer = %+v", res)
 	}
 	// Sent to its own session it reaches the queue (and, without a channel,
-	// is refused as answer_in_pane rather than typed).
+	// is recorded for failure recovery without typing).
 	res = d.handle(context.Background(), core.Action{Action: core.ActionSteer, ID: "m1", Fields: map[string]string{
 		core.SteerVerb: core.SteerAnswer, core.SteerRequestID: id, core.SteerAnswerField: cancel}})
-	if res.OK || res.Code != harnessproto.CodeAnswerInPane {
+	if !res.OK {
 		t.Fatalf("own-session answer = %+v", res)
 	}
 }
@@ -208,6 +196,7 @@ func TestCoordinatorArchiveQuestionStillAnswers(t *testing.T) {
 			}
 			tc.fields[core.QueueEntryField] = e.ID
 			res := d.handle(context.Background(), core.Action{Action: core.ActionQueueAnswer, Fields: tc.fields})
+			processHead(t, d)
 			if !res.OK || len(rec.sent) != 1 || rec.sent[0] != tc.want {
 				t.Fatalf("answer = %+v, sent %q", res, rec.sent)
 			}
