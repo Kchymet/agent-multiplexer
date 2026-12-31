@@ -206,18 +206,49 @@ Apply provider approval and KB transfer only to affected services as defined abo
 - Confirm exact artifact and change SHAs, log position and affected service matrix. Obtain each affected owner's explicit current acceptance of **both artifacts and changes**. Reapprove on change.
 - Confirm normal PR closure and retirement authorization. Archive the project. Keep owners active.
 
-## Proposed service groups and workgroup map
+<a id="proposed-service-groups-and-workgroup-map"></a>
 
-Initial proposal per it-61dd629f and d-s7scbt3g63. These are planning labels only. No registry seed, retyping, grants or owner groups are created. A topology belongs to a service across all its path rules. It does not change permissions.
+## Approved service groups and workgroup map
 
-| Group | Service scope | Proposed topology |
+[LC-006](lifecycle-decisions.md#lc-006) records the maintainer answer to it-61dd629f, decision d-s7scbt3g63. The following four groups replace the initial proposal. This is an operating model. The default registry stays empty. No group, session, grant or production resource is created. The MVP works before any owner is provisioned.
+
+| Group | Topology and responsibility | Interaction |
 | --- | --- | --- |
-| harness | Harness backend and web, including their integration contract | flow-aligned |
-| harness-android | Android client | flow-aligned |
-| manifest | Manifest, pipeline-engine and Terraform provider | platform, X-as-a-service |
-| infra | Infrastructure and GCP | flow-aligned initially, reconsider platform when a defined self-service product exists |
-| marketing | Marketing site | flow-aligned |
-| amux | Multiplexer, CLI and daemon | flow-aligned |
+| Gwyn (`gwyn`) | Flow-aligned. One owner, product flow and shared KB across Harness backend and web, Harness Android and amux/Gwyn CLI. | Coordinate releases around the user journey. Keep specialist acceptance checks per surface and DORA per service. |
+| Infra/GCP (`infra`) | Platform. Cloud infrastructure, access, reliability and operations. | Consume published infrastructure interfaces independently. Route changes to those interfaces, internals and operational duties to Infra. |
+| Pipelines/Manifest (`pipelines`) | Platform. Manifest, pipeline-engine and terraform-provider-pipeline. | Use published pipelines, modules and provider contracts independently. Coordinate changes to the platform boundary. |
+| Marketing (`marketing`) | Standalone marketing site. Owns the publishing surface, templates and editorial standards. | Self-service contributions through the PR path below, with minimal collaboration. |
+
+### Gwyn pilot
+
+Use the [example registry](../internal/store/testdata/gwyn-services.json) as the pilot input. The three service IDs share a single `gwyn` group and one operator. Service IDs distinguish the artifacts and operational evidence covered by each receipt. They do not create three teams. Use one shared proposal when needed. The same owner can accept each affected service at the same action revision.
+
+| Repository and surface | Service ID | Specialized verification |
+| --- | --- | --- |
+| harness backend | gwyn-harness | API compatibility, authorization, migrations, rollback, latency and service health |
+| harness web | gwyn-harness | Browser flows, accessibility, client/server compatibility, asset rollout and rollback |
+| harness-android | gwyn-android | Supported devices, API compatibility, signing, staged release and crash monitoring |
+| agent-multiplexer (amux/Gwyn CLI) | gwyn-cli | CLI compatibility, protocol fixtures, daemon upgrade and recovery, macOS and Linux isolation |
+
+The example describes edits within Gwyn repositories. The contract rules override repository defaults. External clients simply consuming Gwyn interfaces do not need this owner. Register their known consumer paths separately as use. No Android checkout is needed to run the pilot.
+
+```sh
+go test ./internal/store -run '^TestGwynRegistryPilot$' -count=1 -v
+```
+
+The test reads that JSON, rejects import without an enrolled owner, then supplies one synthetic operator and three repo names in a temporary database. It checks routing for all four surfaces, contract overrides and per-service receipts. No live daemon is contacted.
+
+For a later, explicitly authorized rollout, substitute the actual enrolled operator ID for the fixture placeholder. The operator needs grants for all three tracked repositories. Review the result together with any existing registry entries before importing. Import replaces the whole registry and invalidates live publications.
+
+```sh
+jq --arg owner "$GWYN_OPERATOR_ID" 'map(.owner = $owner)' internal/store/testdata/gwyn-services.json
+```
+
+### Marketing contribution path
+
+For content, pages and launch announcements, follow the site's documented templates and publishing conventions. Open a normal site PR with the proposed copy, assets, preview link, publication timing and relevant checks. Run link, accessibility and preview checks, use ordinary editorial review, then merge through the normal pipeline. No separate project, kickoff or owner coordination is required for routine contributions. Escalate changes to publishing infrastructure, contracts, templates with wider impact or new operational duties through the changed-boundary path.
+
+### Workgroup references
 
 | Workgroup | Interpretation and interface |
 | --- | --- |

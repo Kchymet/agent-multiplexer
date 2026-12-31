@@ -2,6 +2,10 @@
 
 ## Curated view
 
+[LC-007](#lc-007) requires future UX coverage for every type and artifact operation on dashboard, CLI, web and Android.
+
+[LC-006](#lc-006) approves four groups. Pilot Gwyn first as a single flow-aligned owner. Infra/GCP and Pipelines/Manifest are platforms. Marketing accepts self-service contributions by PR.
+
 [LC-004](#lc-004) makes flow-aligned the default and leaves design with the flow runner. [LC-002](#lc-002) governs changed boundaries with the [LC-005](#lc-005) routine proposal exception. Use published services independently. Route proposals, PR review and handoff only to the owners of changed service boundaries. [LC-003](#lc-003) defines how to measure the resulting flow per service.
 
 ## Complete append-only record
@@ -37,3 +41,15 @@ Never rewrite or remove an entry. Append clarifications, supersessions and rever
 - **What and when** — On 2026-12-31 the maintainer clarified [LC-002](#lc-002) and [LC-004](#lc-004) after reviewing [3c62da7](https://github.com/Kchymet/agent-multiplexer/commit/3c62da7e7336aaef06369753ba1168444251a3ee). The trusted host can designate routine work with tier `none`. This skips only proposal review. A changed boundary still requires exact PR and handoff receipts and updated docs.
 - **Why and alternatives** — A routine bug fix should need a good PR and docs without manufacturing a proposal. Treating it as published use would lose operational accountability. Default to requiring a proposal for a changed boundary unless the host explicitly selects none. Invalidate stale approval revisions when the tier changes.
 - **Attribution and approvers** — Maintainer direction via coordinator in workgroup d1a693. No individually verified identity, separate inbox ID or additional approver recorded. [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367).
+
+### LC-006
+
+- **What and when** — On 2026-12-31 the maintainer answered `it-61dd629f` via restricted inbox decision `d-s7scbt3g63`. The [four approved groups](lifecycle.md#approved-service-groups-and-workgroup-map) supersede the [six-group proposal](https://github.com/Kchymet/agent-multiplexer/blob/1c39bd5e2beb157e6785fa2580847ee1355923f3/docs/lifecycle.md#proposed-service-groups-and-workgroup-map) associated with [LC-004](#lc-004). Gwyn is one flow-aligned owner across Harness backend and web, Android and amux/Gwyn CLI. Infra/GCP and Pipelines/Manifest are platforms. Marketing is a standalone site with self-service contributions by PR.
+- **Why and alternatives** — Keep a single Gwyn product flow accountable end to end while retaining specialized release checks. Separate owners per client would add handoffs. The previous infra classification was flow-aligned. The approved platform classification takes precedence. Pilot Gwyn first with a portable registry example and isolated executable test. Provisioning live owners is outside the MVP.
+- **Attribution and approvers** — Maintainer decision relayed by coordinator d1a693. Individual identity and other approvers unverified. [PR and discussion](https://github.com/Kchymet/agent-multiplexer/pull/367). No automatic enrollment or production change.
+
+### LC-007
+
+- **What and when** — On 2026-12-31 the maintainer required the future Harness UX plan to cover all session and workgroup types and every artifact operation on the dashboard, CLI, web and Android.
+- **Why and alternatives** — Keep capabilities consistent across surfaces. Plan UX independently in Harness docs so this default-off backend can ship without waiting for client work.
+- **Attribution and approvers** — Maintainer direction relayed by coordinator d1a693. No separate inbox ID, verified individual identity or additional approver recorded. [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367).
