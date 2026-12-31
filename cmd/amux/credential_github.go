@@ -64,6 +64,13 @@ func credentialGitHub(args []string) int {
 		os.Setenv(key, token)
 		os.Setenv("GH_HOST", host)
 	}
+	// Only extension dispatch uses the protected session data directory.
+	if len(args) > 0 && args[0] == "stack" {
+		data := filepath.Join(filepath.Dir(self), "gh-data")
+		if _, err := os.Stat(data); err == nil {
+			os.Setenv("XDG_DATA_HOME", data)
+		}
+	}
 	if err := syscall.Exec(native, append([]string{"gh"}, args...), envcompat.Environ()); err != nil {
 		fmt.Fprintln(os.Stderr, "amux: cannot execute the host GitHub CLI")
 		return 1
@@ -212,7 +219,7 @@ func githubUsesRepository(args []string) bool {
 		return false
 	}
 	switch args[0] {
-	case "pr", "issue", "release", "run", "workflow", "ruleset", "variable", "secret", "label", "cache", "browse":
+	case "stack", "pr", "issue", "release", "run", "workflow", "ruleset", "variable", "secret", "label", "cache", "browse":
 		return true
 	case "repo":
 		return len(args) > 1 && args[1] != "create" && args[1] != "list"

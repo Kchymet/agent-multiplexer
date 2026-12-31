@@ -143,3 +143,61 @@ echo scratch > "$TMPDIR/scratch"
 		t.Fatalf("read-only agent: %v: %s", err, out)
 	}
 }
+
+// Run the real GitHub CLI and released extension through the protected alias.
+// Help needs neither a credential nor a remote repository.
+func TestSeatbeltRuntimeGHStack(t *testing.T) {
+	fixture := os.Getenv("AMUX_TEST_GH_STACK")
+	if fixture == "" {
+		t.Skip("set AMUX_TEST_GH_STACK to the gh-stack binary")
+	}
+	candidate := filepath.Join(t.TempDir(), "amux")
+	if out, err := exec.Command("go", "build", "-o", candidate, "../../cmd/amux").CombinedOutput(); err != nil {
+		t.Fatalf("build wrapper: %v: %s", err, out)
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	t.Setenv("AMUX_JAIL", "on")
+	t.Setenv("SHELL", "/bin/sh")
+	binary := filepath.Join(home, "data", stackExecutable)
+	if err := os.MkdirAll(filepath.Dir(binary), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("/bin/cp", fixture, binary).Run(); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(filepath.Dir(binary), "private")
+	if err := os.WriteFile(secret, []byte("host only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := store.Session{ID: "stack", Agent: "codex", Dir: filepath.Join(home, "own")}
+	spec := testLaunchSpec(t, s)
+	script := `set -eu
+test "$(command -v gh)" = "$1/gh"
+if cat "$2" 2>/dev/null; then exit 20; fi
+if test -w "$3"; then exit 21; fi
+gh stack --help`
+	tool := core.SessionBinPath(s.ID)
+	argv, err := scope(s.Dir, TabTerminal, s, spec.Access, nil, []string{"/bin/sh", "-c", script, "probe", filepath.Dir(tool), secret, binary})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(candidate, tool); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = s.Dir
+	cmd.Env, err = launchenv.Build(os.Environ(), platformLaunchEnv(spec), launchenv.ForRuntime(s.Agent))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "gh stack [command]") {
+		t.Fatalf("sandbox gh stack --help: %v: %s", err, out)
+	}
+}

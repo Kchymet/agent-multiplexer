@@ -194,6 +194,9 @@ direct HTTPS access for Harness web and Android clients.
   runtime and would orphan the PR). A coordinator tracks every member PR to
   merged or closed in a `COORDINATION.md` PR ledger before reporting a goal
   complete, handing still-open PRs to the user with what needs a human.
+- **[Native stacked PRs](docs/stacked-prs.md)** — use GitHub's `gh stack`
+  extension for dependent layers. `amux doctor` checks prerequisites and
+  repository support. The coordinator serializes changes across members.
 - **Mode** — an agent runs as a **task** (short) or **loop** (long/autonomous),
   shown with a glyph and exported as `$AMUX_MODE` for your launch wrapper.
 - **Default sessions** — every container on the rail hosts one long-lived agent

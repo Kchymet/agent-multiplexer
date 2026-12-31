@@ -20,6 +20,7 @@ func TestGitHubCommandHost(t *testing.T) {
 		{[]string{"repo", "list"}, "github.com"},
 		{[]string{"api", "--hostname", "enterprise.example", "user"}, "enterprise.example"},
 		{[]string{"auth", "status", "-h", "enterprise.example"}, "enterprise.example"},
+		{[]string{"stack", "link", "--base", "main", "11", "12"}, "enterprise.example"},
 		{[]string{"pr", "list"}, "enterprise.example"},
 		{[]string{"pr", "list", "-R", "other.example/org/repo"}, "other.example"},
 		{[]string{"pr", "list", "--repo=other.example/org/repo"}, "other.example"},

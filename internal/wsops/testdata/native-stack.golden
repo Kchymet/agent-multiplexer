@@ -1,0 +1,44 @@
+gh >= 2.90, Git >= 2.36
+gh extension install github/gh-stack
+Exit 9 means disabled
+No manual fallback
+NEVER run `gh stack merge`
+Avoid interactive `gh stack modify` and `gh stack switch`
+Never eval `--print-path`
+.amux/git/<hash>.git/worktrees/checkout
+no shared catalog or lock
+gh pr create --draft
+Use PR numbers only, bottom to top
+GH_REPO="$REPO" gh stack link --base "$LANDING" 41 42
+additive and can fix bases
+gh stack init --base
+gh stack add "$NEXT"
+gh stack submit --auto
+creates drafts
+Pause all affected writers
+gh stack checkout <stack-number|pr>
+gh stack rebase
+gh stack sync
+automatic `--onto`
+--accept-base-change
+exit 0 without pushing
+gh stack view --json
+headRefOid,statusCheckRollup
+gh pr diff
+clean checkout with no unique local commits
+Never push stale history
+draft until natively retargeted and verified
+all-or-nothing
+merge queues
+Exit 3
+gh stack rebase --continue
+Exit 7
+Exit 8
+Exit 6
+already merged trunk history
+gh stack rebase --abort
+independently cut branch
+git merge-base --is-ancestor
+git range-diff
+Never guess a boundary
+No retry loops

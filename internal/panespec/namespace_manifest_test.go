@@ -286,3 +286,27 @@ func TestManifestNeverMountsDirectState(t *testing.T) {
 		}
 	}
 }
+
+func TestStackExtensionMount(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	data := filepath.Join(home, "data")
+	t.Setenv("XDG_DATA_HOME", data)
+	useFakeSecureBwrap(t)
+	s := store.Session{ID: "stack", Agent: "codex", Dir: filepath.Join(home, "session")}
+	spec := testLaunchSpec(t, s)
+	binary := filepath.Join(data, stackExecutable)
+	if err := os.MkdirAll(filepath.Dir(binary), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binary, []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	argv, err := scope(s.Dir, TabAgent, s, spec.Access, nil, []string{"/usr/bin/true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if argvSequence(argv, "--ro-bind-try", binary, filepath.Join(home, ".local/share", stackExecutable)) < 0 || slices.Contains(argv, filepath.Dir(binary)) {
+		t.Fatalf("expected only the read-only extension binary: %v", argv)
+	}
+}

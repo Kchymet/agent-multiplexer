@@ -13,6 +13,7 @@
 package skills
 
 import (
+	"bytes"
 	"embed"
 	"io/fs"
 	"os"
@@ -27,6 +28,19 @@ import (
 //
 //go:embed library
 var library embed.FS
+
+// StackGuide is shared by both workspace guides and the installed PR skills.
+//
+//go:embed stack.md
+var StackGuide string
+
+func skillFile(path string) ([]byte, error) {
+	b, err := library.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.ReplaceAll(b, []byte("<!-- native-stack-guide -->"), []byte(StackGuide)), nil
+}
 
 // libraryRoot is the embed prefix stripped when materializing files on disk.
 const libraryRoot = "library"
@@ -51,7 +65,7 @@ func Install(dest string) error {
 		if d.IsDir() {
 			return os.MkdirAll(dst, 0o755)
 		}
-		b, err := library.ReadFile(p)
+		b, err := skillFile(p)
 		if err != nil {
 			return err
 		}
@@ -77,7 +91,7 @@ func InstallRooted(root *hostprep.Root, dest string) error {
 		if rel == "" || d.IsDir() {
 			return nil
 		}
-		b, err := library.ReadFile(p)
+		b, err := skillFile(p)
 		if err != nil {
 			return err
 		}

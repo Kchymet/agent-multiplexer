@@ -11,9 +11,10 @@ underneath you. This skill is that tending loop. It runs after **create-pr**, bu
 also stands alone — invoke it any time you need to nurse an existing PR (yours or,
 if asked, someone else's).
 
-Sandbox rules still apply: stay on your `amux/…` branch, keep every edit inside
+Sandbox rules still apply: stay on assigned stack layers or your `amux/…` branch, keep every edit inside
 your worktree, and never push to the default branch.
 
+Dependent layers remain unfinished until native retarget and verification.
 The lifecycle this loop serves: open (draft optional while iterating) → CI green
 → **`gh pr ready <n>`** and report it ready for review → keep babysitting (CI,
 review feedback, conflicts) → **merge, the final step** — done by the user unless
@@ -21,6 +22,8 @@ they (or the task) explicitly authorize you to merge. Marking ready is the
 hand-off to review, not the end of babysitting. "Do not merge" means no
 `gh pr merge` and no auto-merge — it does **not** mean "keep the PR draft". A
 finished PR left in draft is an incomplete task.
+
+<!-- native-stack-guide -->
 
 ## The loop
 
@@ -34,7 +37,7 @@ until the exit condition below:
    ```
 
 2. **Get CI green** (step 1 below). Once the code is complete and CI is green,
-   mark the PR ready for review if it is still a draft (`gh pr ready <n>`) and
+   mark the verified landing-base PR ready for review if it is still a draft (`gh pr ready <n>`) and
    report it ready — then keep looping.
 3. **Read and triage review feedback** (step 2 — the important one).
 4. **Address what you accepted; reply to the rest** (step 3).
@@ -116,7 +119,7 @@ why you won't.
   gh api repos/{owner}/{repo}/pulls/<n>/comments -f body="…" -F in_reply_to=<comment-id>
   ```
 
-### 4. Resolve merge conflicts / stale base
+### 4. Resolve merge conflicts / stale base (independent PRs only)
 
 If `mergeable` is `CONFLICTING` or the base has advanced, merge the latest remote
 into your branch inside the repo worktree:
@@ -144,49 +147,6 @@ git push
 
 Never resolve a conflict by blindly discarding one side — understand both and
 preserve the combined intent.
-
-**Stacked PR** (its base is a predecessor's branch): refresh from that branch,
-fetched from `origin` by name — not the generic refresh above, and never from a
-sibling's worktree — then re-run checks and `git push` exactly as above:
-
-```sh
-P=<predecessor-branch>
-git fetch origin "+refs/heads/$P:refs/remotes/origin/$P"
-git merge --no-edit "origin/$P"
-```
-
-Do this whenever the predecessor branch moves (review fixes, its own merge of
-its base), so upstream changes propagate down the stack. Stay on your own
-branch, and never merge your branch into an unmerged predecessor branch.
-
-#### After a stacked parent lands
-
-Stacks land in dependency order, parent before child. Once the parent PR is
-merged (this project squash-merges), read the actual state rather than assuming the default branch or
-an automatic retarget:
-
-```sh
-gh pr view <parent> --json state,baseRefName   # MERGED, and L = the branch it landed on
-gh pr view <n> --json state,baseRefName        # your PR: still OPEN? still based on the parent?
-L=<landing-branch>
-git fetch origin "+refs/heads/$L:refs/remotes/origin/$L"
-git merge --no-edit "origin/$L"
-# re-run checks, then:
-git push
-gh pr edit <n> --base "$L"     # skip if baseRefName already is $L
-gh pr diff <n>                 # must show only this PR's change
-```
-
-The squash commit holds the parent's changes under a new commit, so the merge
-may conflict where your branch later edited the parent's lines: resolve for the
-combined intent — your later edits plus anything new on the landing branch.
-`gh pr view <n> --json commits` may still list the old parent commits; that is
-expected and harmless once the diff is right — never force-push to hide them.
-
-Don't strand descendants: before a branch is deleted, retarget every open PR
-still based on it (`gh pr list --base <branch>`). If your PR was closed because
-its base branch was deleted, open a new PR from the same head against the
-landing branch and link the closed one.
 
 ## Exit condition — when babysitting is done
 
@@ -241,16 +201,11 @@ similar) into the PR body or your report.
   you to (e.g. an autonomous PR loop whose policy is "merge approved PRs").
   Otherwise the user merges. Not merging means not running `gh pr merge` and not
   enabling auto-merge — it does not mean leaving the PR draft.
-- When you do merge, use the repo's convention (this project squash-merges):
+- For an independent PR, when you do merge, use the repo's convention (this project squash-merges):
 
   ```sh
   gh pr merge <n> --squash --delete-branch
   ```
-
-  Never merge a stacked PR while its base is still an unmerged predecessor
-  branch: land the stack in dependency order, parent before child, onto the
-  final target. If other open PRs are based on this one (`gh pr list --base <your-branch>`), retarget them first or
-  leave out `--delete-branch`, so deleting the branch does not strand them.
 
 - If you're **blocked** — feedback you can't resolve alone, a failing check you
   can't fix, a design disagreement — stop and report it clearly with the specific
