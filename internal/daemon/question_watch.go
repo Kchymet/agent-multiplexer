@@ -125,10 +125,12 @@ func (d *Daemon) questionPass(src queueSources) {
 	// On the first pass after a daemon start every open question is
 	// announced (a reconnecting client then sees it); nothing is resolved.
 	for _, e := range opened {
+		d.metricQuestion(e.Session, e.ID, e.Created, true)
 		d.emitQuestionEvent(e.Session, structured[e.Session], harnessproto.TypeQuestionRequest, "question: "+e.Title,
 			harnessproto.QuestionRequestPayload{RequestID: e.ID, RuntimeGeneration: e.RuntimeGeneration, Form: *e.Form})
 	}
 	for _, c := range closed {
+		d.metricQuestion(c.seen.session, c.id, time.Now().UnixMilli(), false)
 		p := harnessproto.QuestionResolvedPayload{RequestID: c.id, RuntimeGeneration: c.seen.gen, Outcome: c.outcome, Via: harnessproto.ViaAmux}
 		if c.outcome == "" {
 			// Not amux's answer: answered or dismissed in the pane (or by a

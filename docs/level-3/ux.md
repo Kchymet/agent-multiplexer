@@ -2,7 +2,7 @@
 
 [Roadmap](README.md) · [API](api.md) · [Privacy](privacy.md)
 
-These commands and screens describe future releases. Launch help stays unchanged.
+See [local v1](local.md) for the shipping CLI. The dashboard and extended options below are proposals.
 
 ## Investigate a slow workgroup
 

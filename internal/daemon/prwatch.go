@@ -103,7 +103,7 @@ func (d *Daemon) newEnrichments() *enrich.Registry {
 	})
 	if interval, enabled := prPollInterval(); enabled {
 		reg.Register(prwatch.NewSource(prwatch.SourceConfig{
-			Run: prwatch.ExecRunner, Interval: interval, Notify: prNotifyKinds(),
+			Observe: d.observePR, Run: prwatch.ExecRunner, Interval: interval, Notify: prNotifyKinds(),
 		}))
 	}
 	return reg

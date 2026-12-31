@@ -19,6 +19,7 @@ manage:
   harness  Claude Code / Codex installs and logins
   config   show or change amux settings (keybindings, Codex control, updates, ...)
   daemon   run or control the local daemon (restart loads a new binary)
+  metrics  local project metrics for this host store (partial observations)
   doctor   health check: versions, compatibility, dependencies and runtime
   update   install the latest amux release
   version  print CLI, daemon and database versions and compatibility

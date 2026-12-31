@@ -295,3 +295,9 @@ func sessionStorageRoot(path string) (string, error) {
 	}
 	return "", fmt.Errorf("session path %q is outside amux managed storage", path)
 }
+
+// PrivateGitKey derives the session-private common directory key for an
+// assigned GitHub source without reading checkout pointers or Git config.
+func PrivateGitKey(repo store.Repo) string {
+	return git.SourceKey(checkoutSource(repo.Source))
+}

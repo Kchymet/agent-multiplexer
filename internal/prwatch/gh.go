@@ -38,10 +38,11 @@ func ExecRunner(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 // prFields is the gh --json field list: everything the PR summary needs.
-const prFields = "number,url,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup,reviewDecision,headRefName,latestReviews,title,baseRefName,updatedAt,mergedAt,closedAt,reviewRequests,createdAt"
+const prFields = "number,url,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup,reviewDecision,headRefName,latestReviews,title,baseRefName,updatedAt,mergedAt,closedAt,reviewRequests,createdAt,headRefOid"
 
 // ghPR is gh's JSON for one PR (the prFields subset).
 type ghPR struct {
+	Head             string `json:"headRefOid"`
 	Number           int    `json:"number"`
 	URL              string `json:"url"`
 	State            string `json:"state"`
@@ -178,7 +179,7 @@ func ghTime(s string) string {
 // listOpen lists a repo's open PRs whose head branch starts with prefix: one
 // gh call (a search on the head-branch qualifier) for every member branch in
 // the repo that shares the prefix.
-func listOpen(ctx context.Context, run Runner, repo, prefix string) ([]harnessproto.SessionPR, error) {
+func listOpen(ctx context.Context, run Runner, repo, prefix string, heads map[string]string) ([]harnessproto.SessionPR, error) {
 	out, err := run(ctx, "pr", "list", "--repo", repo, "--state", "open", "--limit", "200",
 		"--search", "head:"+prefix, "--json", prFields)
 	if err != nil {
@@ -190,14 +191,16 @@ func listOpen(ctx context.Context, run Runner, repo, prefix string) ([]harnesspr
 	}
 	prs := make([]harnessproto.SessionPR, 0, len(raw))
 	for _, g := range raw {
-		prs = append(prs, summarize(repo, g))
+		pr := summarize(repo, g)
+		heads[prKey(pr)] = g.Head
+		prs = append(prs, pr)
 	}
 	return prs, nil
 }
 
 // listHead lists a repo's open PRs from exactly one head branch (a member
 // branch with no "/" prefix to search on).
-func listHead(ctx context.Context, run Runner, repo, branch string) ([]harnessproto.SessionPR, error) {
+func listHead(ctx context.Context, run Runner, repo, branch string, heads map[string]string) ([]harnessproto.SessionPR, error) {
 	out, err := run(ctx, "pr", "list", "--repo", repo, "--state", "open", "--limit", "20",
 		"--head", branch, "--json", prFields)
 	if err != nil {
@@ -209,14 +212,16 @@ func listHead(ctx context.Context, run Runner, repo, branch string) ([]harnesspr
 	}
 	prs := make([]harnessproto.SessionPR, 0, len(raw))
 	for _, g := range raw {
-		prs = append(prs, summarize(repo, g))
+		pr := summarize(repo, g)
+		heads[prKey(pr)] = g.Head
+		prs = append(prs, pr)
 	}
 	return prs, nil
 }
 
 // view reads one PR (used only for a tracked open PR that left the open list,
 // to learn whether it merged or closed).
-func view(ctx context.Context, run Runner, repo string, number int) (harnessproto.SessionPR, error) {
+func view(ctx context.Context, run Runner, repo string, number int, heads map[string]string) (harnessproto.SessionPR, error) {
 	out, err := run(ctx, "pr", "view", fmt.Sprint(number), "--repo", repo, "--json", prFields)
 	if err != nil {
 		return harnessproto.SessionPR{}, err
@@ -225,7 +230,9 @@ func view(ctx context.Context, run Runner, repo string, number int) (harnessprot
 	if err := json.Unmarshal(out, &g); err != nil {
 		return harnessproto.SessionPR{}, fmt.Errorf("gh pr view %s#%d: %w", repo, number, err)
 	}
-	return summarize(repo, g), nil
+	pr := summarize(repo, g)
+	heads[prKey(pr)] = g.Head
+	return pr, nil
 }
 
 // errorClass sorts a gh failure: a missing binary or missing auth is a setup
