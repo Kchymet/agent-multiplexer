@@ -365,6 +365,9 @@ func putItem(q querier, it items.Item) error {
 		  unnotified=excluded.unnotified, created=excluded.created, updated=excluded.updated, doc=excluded.doc`,
 		it.ID, it.Source, it.Kind, items.DedupeKey(it.Title), it.Recipient, it.Workgroup, it.State,
 		b2i(it.Unnotified), it.Created, it.Updated, string(doc))
+	if err == nil {
+		project(q, it.Source, it.Workgroup, it.Created, itemFacts(it)...)
+	}
 	return err
 }
 

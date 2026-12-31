@@ -304,6 +304,7 @@ func (d *Daemon) recoveryTick(ctx context.Context, id string, now time.Time) {
 		if err = r.save(id); err != nil {
 			return
 		}
+		d.metricRecovery(id, r, "episode", now)
 	}
 	if now.Before(r.Due) {
 		d.recovery.status.Store(id, fmt.Sprintf("recovery %d/3 · %s · next %s", r.Attempts, r.Reason, r.Due.Format("15:04:05")))
@@ -330,6 +331,7 @@ func (d *Daemon) recoveryTick(ctx context.Context, id string, now time.Time) {
 	if err = r.save(id); err != nil {
 		return
 	}
+	d.metricRecovery(id, r, "attempt", now)
 	d.noteSteer(id)
 	journal(id, core.JournalInfo, fmt.Sprintf("auto-resume attempt %d/3 (%s)", r.Attempts, r.Reason))
 	d.recovery.status.Store(id, fmt.Sprintf("resuming %d/3 · %s", r.Attempts, r.Reason))
@@ -344,6 +346,7 @@ func (d *Daemon) recoveryTick(ctx context.Context, id string, now time.Time) {
 		}
 		journal(id, core.JournalError, "auto-resume deferred before delivery")
 	case prwatch.Delivered:
+		d.metricRecovery(id, r, "resume", now)
 		r.LastResume = fmt.Sprintf("last resume %s · %s · %d/3", now.Format("Jan 02 15:04"), r.Reason, r.Attempts)
 		if err := r.save(id); err != nil {
 			journal(id, core.JournalError, "could not save resume status")
@@ -370,6 +373,7 @@ func (d *Daemon) escalateRecovery(s store.Session, r recoveryRecord) {
 	}
 	r.Escalated = true
 	if r.save(s.ID) == nil {
+		d.metricRecovery(s.ID, r, "exhausted", time.Now())
 		journal(s.ID, core.JournalError, "automatic recovery stopped · check inbox")
 		d.recovery.status.Store(s.ID, "recovery needs attention")
 	}

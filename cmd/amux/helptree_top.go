@@ -74,7 +74,11 @@ puts it back.`,
 			configSpec(),
 			daemonSpec(),
 			{
-				Name: "doctor", Group: groupManage, run: func([]string) error { return cmdDoctor() },
+				Name: "metrics", Group: groupManage, Args: "[--agent ID | --workgroup ID] [--json]", Summary: "local project metrics for this host store (partial observations)", run: cmdMetrics,
+				Detail: `Show retained local observations for this store. Use --json for versioned output.
+Only the local host can read metrics. Missing evidence is shown as ? or null.`,
+			},
+			{Name: "doctor", Group: groupManage, run: func([]string) error { return cmdDoctor() },
 				Summary: "health check: versions, compatibility, dependencies and runtime",
 				Detail: `Reports the CLI, daemon and database versions and their compatibility, the
 dependencies amux launches, saved settings versus environment overrides, the

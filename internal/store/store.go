@@ -489,6 +489,12 @@ CREATE TABLE IF NOT EXISTS session_prs (
 	if err := migrateIncarnations(q); err != nil {
 		return err
 	}
+	if err := addColumn(q, "sessions", "metric_since", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if _, err := q.Exec(metricsSchema); err != nil {
+		return err
+	}
 	// Covers SessionHeads, so the daemon's per-tick scan reads only this index
 	// instead of every row's overflow pages (archived follows the prompt).
 	if _, err := q.Exec(`CREATE INDEX IF NOT EXISTS idx_sessions_heads ON sessions(created, id, root_id, archived)`); err != nil {

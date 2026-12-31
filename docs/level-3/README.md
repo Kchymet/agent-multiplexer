@@ -1,8 +1,9 @@
 # Level 3 product roadmap
 
-**Post-launch proposal.** Nothing here ships a collector, command, endpoint,
-setting or cloud integration. Every launch PR leaves metrics off. Activation
-requires a separate reviewed change through the release pipeline.
+**[Local project metrics v1](local.md) ships separately from launch.**
+The daemon collects local observations for all registered agents by default.
+Use `amux metrics` on the host. Cloud contribution and shared views remain
+future proposals. No metrics leave the local store.
 
 “Where did this workgroup spend its time?” is the first question the local
 view should answer. Domain readers can later compare distributions across
@@ -30,7 +31,7 @@ implicitly enables recovery, decision prompts, alerts, probes or deployments.
 - [API](api.md) separates local queries, policy and aggregate transport.
 - [Privacy and retention](privacy.md) covers consent, storage and deletion.
 
-## Release evidence required
+## Proposed release evidence for remaining milestones
 
 1. On launch installs and upgrades, inject spies at registration, storage,
    network and UI boundaries. Exercise every launch setting, restart, CLI

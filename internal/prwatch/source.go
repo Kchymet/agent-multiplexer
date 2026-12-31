@@ -27,6 +27,8 @@ type Source struct {
 
 // SourceConfig wires a Source. Run is required.
 type SourceConfig struct {
+	// Observe receives local observations, including unchanged checks. Head never enters the wire summary.
+	Observe  func(enrich.ScopeSession, harnessproto.SessionPR, string, time.Time)
 	Run      Runner
 	Interval time.Duration // default DefaultInterval
 	// Notify enables user notification kinds (Notify* values) on Change;
@@ -143,6 +145,7 @@ func (s *Source) Poll(ctx context.Context, scope enrich.Scope, prev map[string][
 		}
 		return keys[i].prefix+keys[i].head < keys[j].prefix+keys[j].head
 	})
+	heads := map[string]string{}
 	open := map[string][]harnessproto.SessionPR{} // by repo
 	failed := map[string]bool{}                   // repos whose listing failed this tick
 	var firstErr error
@@ -153,9 +156,9 @@ func (s *Source) Poll(ctx context.Context, scope enrich.Scope, prev map[string][
 		var prs []harnessproto.SessionPR
 		var err error
 		if q.head != "" {
-			prs, err = listHead(ctx, s.cfg.Run, q.repo, q.head)
+			prs, err = listHead(ctx, s.cfg.Run, q.repo, q.head, heads)
 		} else {
-			prs, err = listOpen(ctx, s.cfg.Run, q.repo, q.prefix)
+			prs, err = listOpen(ctx, s.cfg.Run, q.repo, q.prefix, heads)
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -181,7 +184,7 @@ func (s *Source) Poll(ctx context.Context, scope enrich.Scope, prev map[string][
 	now := s.cfg.Now()
 	obs := enrich.Observation{Sessions: map[string][]enrich.Entry{}}
 	for _, m := range scope.Sessions {
-		items, changes := s.observe(ctx, m, prev[m.ID], open, failed, now)
+		items, changes := s.observe(ctx, m, prev[m.ID], open, failed, now, heads)
 		obs.Sessions[m.ID] = items
 		obs.Changes = append(obs.Changes, changes...)
 	}
@@ -189,7 +192,7 @@ func (s *Source) Poll(ctx context.Context, scope enrich.Scope, prev map[string][
 }
 
 // observe folds this tick's observation into one member's records.
-func (s *Source) observe(ctx context.Context, m enrich.ScopeSession, prevItems []enrich.Entry, open map[string][]harnessproto.SessionPR, failed map[string]bool, now time.Time) ([]enrich.Entry, []enrich.Change) {
+func (s *Source) observe(ctx context.Context, m enrich.ScopeSession, prevItems []enrich.Entry, open map[string][]harnessproto.SessionPR, failed map[string]bool, now time.Time, heads map[string]string) ([]enrich.Entry, []enrich.Change) {
 	type prevRec struct {
 		rec  record
 		item enrich.Entry
@@ -214,6 +217,9 @@ func (s *Source) observe(ctx context.Context, m enrich.ScopeSession, prevItems [
 	var changes []enrich.Change
 	seen := map[string]bool{}
 	add := func(prior *record, cur harnessproto.SessionPR) {
+		if s.cfg.Observe != nil {
+			s.cfg.Observe(m, cur, heads[prKey(cur)], now)
+		}
 		rec, ch, wake := transition(prior, cur, now)
 		next = append(next, recordEntry(rec, now, false))
 		seen[prKey(cur)] = true
@@ -255,7 +261,7 @@ func (s *Source) observe(ctx context.Context, m enrich.ScopeSession, prevItems [
 			continue
 		}
 		// It left the open list: learn how.
-		cur, err := view(ctx, s.cfg.Run, p.rec.PR.Repo, p.rec.PR.Number)
+		cur, err := view(ctx, s.cfg.Run, p.rec.PR.Repo, p.rec.PR.Number, heads)
 		if err != nil || cur.State == "" {
 			it := p.item
 			it.Stale = true

@@ -67,6 +67,7 @@ func (d *DB) SaveAnswer(a Answer, decision *items.Item, note string) error {
 		} else if n == 0 {
 			return ErrAnswered
 		}
+		projectAnswer(q, a)
 		if e.Item == "" {
 			return nil
 		}

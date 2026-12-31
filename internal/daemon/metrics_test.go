@@ -1,0 +1,108 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"amux/internal/enrich"
+	"amux/internal/prwatch"
+	"amux/internal/store"
+	w "amux/internal/workload"
+)
+
+func TestMetricsUsage(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "usage")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	row := `{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{"id":"opaque","content":"SECRET","usage":{"input_tokens":7,"output_tokens":4}}}`
+	if _, err = f.WriteString(strings.Repeat("x", 1<<20) + "\n" + row + "\n" + row + "\n" + row); err != nil {
+		t.Fatal(err)
+	}
+	fs := usageFacts(f, "claude", "thread", 1, 2e12)
+	if len(fs) != 2 {
+		t.Fatal(fs)
+	}
+	var rows []w.Row
+	for _, f := range fs {
+		rows = append(rows, w.Row{Agent: "a", Group: "g", Fact: f})
+	}
+	if n := w.Build(rows, 1, 2e12).Domain.Tokens; n == nil || *n != 11 {
+		t.Fatal(n)
+	}
+}
+
+func TestMetricsRecovery(t *testing.T) {
+	d := &Daemon{metrics: make(chan metricEvent, 16)}
+	d.metricInventory.Store(&map[string]store.MetricSession{"a": {}})
+	r := recoveryRecord{Identity: "opaque", Assignment: 5, Progress: 9}
+	now := time.Now()
+	d.metricRecovery("a", r, "episode", now)
+	for i := 1; i <= 3; i++ {
+		r.Attempts = i
+		d.metricRecovery("a", r, "attempt", now)
+	}
+	d.metricRecovery("a", r, "exhausted", now)
+	var rows []w.Row
+	for len(d.metrics) > 0 {
+		rows = append(rows, w.Row{Agent: "a", Group: "g", Fact: (<-d.metrics).facts[0]})
+	}
+	s := w.Build(rows, 0, now.UnixMilli()).Domain
+	if s.Interruptions != 1 || s.Attempts != 3 || s.Stalls != 1 || s.AutoResumes != 0 || s.Exhausted != 1 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestMetricsCodexBaseline(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "rollout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for _, n := range []string{"100", "130", "130"} {
+		if _, err := f.WriteString(`{"timestamp":"2026-01-01T00:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":` + n + `},"last_token_usage":{"total_tokens":30}}}}` + "\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fs := usageFacts(f, "codex", "thread", 1, 2e12)
+	var rows []w.Row
+	for _, f := range fs {
+		rows = append(rows, w.Row{Agent: "a", Group: "g", Fact: f})
+	}
+	if n := w.Build(rows, 1, 2e12).Domain.Tokens; n == nil || *n != 30 {
+		t.Fatal(n)
+	}
+}
+
+func TestMetricsWatcherLocalOnly(t *testing.T) {
+	var calls int
+	d := &Daemon{metrics: make(chan metricEvent, 4)}
+	d.metricInventory.Store(&map[string]store.MetricSession{"a": {Session: store.Session{ID: "a", RootID: "g"}}})
+	src := prwatch.NewSource(prwatch.SourceConfig{Observe: d.observePR, Now: func() time.Time { return time.UnixMilli(2e12) }, Run: func(context.Context, ...string) ([]byte, error) {
+		calls++
+		return []byte(`[{"number":17,"state":"OPEN","headRefName":"amux/g/a","title":"SECRET","headRefOid":"private-head","createdAt":"2026-01-01T00:00:00Z"}]`), nil
+	}})
+	scope := enrich.Scope{Sessions: []enrich.ScopeSession{{ID: "a", Workgroup: "g", Branch: "amux/g/a", Repos: []string{"private/repo"}}}}
+	obs, err := src.Poll(context.Background(), scope, nil)
+	if err != nil || calls != 1 || len(d.metrics) != 1 {
+		t.Fatal(err, calls, len(d.metrics))
+	}
+	data, _ := json.Marshal(obs)
+	if strings.Contains(string(data), "private-head") {
+		t.Fatal("head leaked into enrichment")
+	}
+	var rows []w.Row
+	for _, f := range (<-d.metrics).facts {
+		rows = append(rows, w.Row{Agent: "a", Group: "g", Fact: f})
+	}
+	report := w.Build(rows, 0, time.Now().UnixMilli())
+	data, _ = json.Marshal(report)
+	if report.Domain.Opened != 1 || strings.Contains(string(data), "private") || strings.Contains(string(data), "SECRET") {
+		t.Fatalf("%s", data)
+	}
+}

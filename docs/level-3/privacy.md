@@ -2,6 +2,8 @@
 
 [Roadmap](README.md) · [API](api.md) · [UX](ux.md)
 
+[Local v1](local.md) is active by default. The cloud policy below remains gated and unimplemented.
+
 ## Consent precedence
 
 The reviewed local release covers **all agents** in the tenant daemon or pool.
