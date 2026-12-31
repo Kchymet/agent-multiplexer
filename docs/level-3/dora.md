@@ -14,6 +14,49 @@ handoffs, incidents and flow by change. Numeric keys are local only.
 A missing value is `?` or JSON null. Counts describe retained observations.
 No service evidence yields an empty report.
 
+## Sliding change failure rate
+
+The global default is seven 24-hour days. In host config.json choose
+whole days (1–365) keyed by the local numeric service and group IDs
+shown in the report. Keep the local metrics retention setting.
+
+```json
+{
+  "metrics": {
+    "retentionDays": 60,
+    "failureWindow": {
+      "defaultDays": 7,
+      "services": {"101": 14},
+      "owners": {"22": 10}
+    }
+  }
+}
+```
+
+Resolve W per deployment at read time. Explicit `--follow-up-days N`
+is a what-if override for this report only, even when N is 7. Otherwise
+service wins, then the accountable group at verified exposure, then the
+global default. An unknown owner skips the group lookup. Ownership changes
+preserve earlier attribution. Policy changes recompute retained history.
+
+At cutoff T, consider verified releases in **(T − 2W, T − W]**. The
+observation cohort slides continuously and spans one full window. With
+W = 7 days, releases aged 7 to under 14 days qualify. Younger releases
+are immature even when already impaired. Older releases age out. For a
+release at t require complete incident coverage of **[t, t + W)**.
+Count the deployment once if remediation was required in that interval,
+regardless of how many incidents or updates were linked.
+
+Divide failed by eligible deployments across the service, pooling counts
+when historical owners have different windows. No eligible releases means
+unknown. Each JSON rollout includes its window, source and cohort status.
+The cohort breakdown shows service release-feed coverage in milliseconds
+and excluded counts for each effective window. Partial release coverage
+limits results to observed releases. Missing incident coverage excludes
+the individual release. Retain at least twice the largest window plus
+any needed history for complete coverage. Longer windows can exceed
+available retention and produce partial or unavailable results.
+
 ## Producers and gaps
 
 The existing PR watcher requests mergeCommit alongside headRefOid in its
@@ -79,11 +122,7 @@ return db.RecordEvidence([]w.Evidence{
   many changes and one change can reach several services. Project counts
   are non-additive. Open ages indicate missing completion evidence.
 - Frequency divides distinct covered releases by covered time in weeks.
-  Failure rate counts releases requiring remediation at least once in
-  [exposure, exposure + follow-up) divided by eligible releases. The
-  **seven-day default is a configurable assumption** (1–365 days).
-  Immature and incompletely observed incident windows are excluded.
-  Choose a retention period longer than the follow-up.
+  The sliding failure cohort above applies only to change failure rate.
 - Recovery spans linked impairment to first verified restoration per
   service incident. Outstanding ages are separate. Agent activity cannot
   establish restoration.

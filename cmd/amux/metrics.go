@@ -55,7 +55,14 @@ func cmdMetrics(args []string) error {
 		if err != nil {
 			return errors.New("local delivery evidence unavailable")
 		}
-		report := workload.BuildDelivery(es, cut, now.UnixMilli(), *days)
+		policy, err := workload.ReadWindowPolicy()
+		if err != nil {
+			return err
+		}
+		if followUpSet {
+			policy.WhatIfDays = *days
+		}
+		report := workload.BuildDeliveryWithPolicy(es, cut, now.UnixMilli(), policy)
 		if *asJSON {
 			return json.NewEncoder(os.Stdout).Encode(report)
 		}
@@ -118,7 +125,10 @@ func printMetrics(out io.Writer, r workload.Report) {
 }
 
 func printDelivery(out io.Writer, d workload.Delivery) {
-	fmt.Fprintf(out, "Local owner/operator DORA v%d · %d day follow-up · partial observations · ? unknown\n", d.Version, d.FollowUpDays)
+	fmt.Fprintf(out, "Local owner/operator DORA v%d · %d day default rolling window · partial observations · ? unknown\n", d.Version, d.DefaultWindowDays)
+	if d.WhatIfDays != 0 {
+		fmt.Fprintf(out, "What-if override %d days for all releases\n", d.WhatIfDays)
+	}
 	if len(d.Services) == 0 {
 		fmt.Fprintln(out, "No retained service evidence")
 	}
@@ -130,7 +140,11 @@ func printDelivery(out io.Writer, d workload.Delivery) {
 		}
 		show("proposal/spec to production", r.Feature)
 		show("commit to production", r.Commit)
-		fmt.Fprintf(out, "  deployments/week %s (%d in %d ms covered) · failure fraction %s (%d/%d eligible, %d immature, %d uncovered)\n", metricValue(r.PerWeek), r.CoveredReleases, r.CoveredMS, metricValue(r.FailureRate), r.Failed, r.Eligible, r.Immature, r.Uncovered)
+		fmt.Fprintf(out, "  deployments/week %s (%d in %d ms covered) · failure fraction %s (%d/%d eligible, %d immature, %d uncovered, %d older)\n", metricValue(r.PerWeek), r.CoveredReleases, r.CoveredMS, metricValue(r.FailureRate), r.Failed, r.Eligible, r.Immature, r.Uncovered, r.Older)
+		for _, days := range slices.Sorted(maps.Keys(r.Cohorts)) {
+			c := r.Cohorts[days]
+			fmt.Fprintf(out, "  %dd cohort (%s, %s] · release coverage %d/%d ms · failed %d/%d · immature %d uncovered %d older %d\n", days, time.UnixMilli(c.AfterMS).UTC().Format(time.RFC3339Nano), time.UnixMilli(c.ThroughMS).UTC().Format(time.RFC3339Nano), c.ReleaseCoverageMS, int64(days)*workload.DayMS, c.Failed, c.Eligible, c.Immature, c.Uncovered, c.Older)
+		}
 		show("restore", r.Recovery)
 		fmt.Fprintf(out, "  ongoing impairment ages ms %v\n", r.OngoingMS)
 		for _, c := range r.Projects {

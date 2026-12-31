@@ -21,10 +21,10 @@ func distribution(xs []int64) Distribution {
 }
 
 type Delivery struct {
-	Version, FollowUpDays int
-	FromMS, ThroughMS     int64
-	Services              map[int64]*ServiceReport
-	Flow                  []Flow
+	Version, DefaultWindowDays, WhatIfDays int
+	FromMS, ThroughMS                      int64
+	Services                               map[int64]*ServiceReport
+	Flow                                   []Flow
 }
 
 type ServiceReport struct {
@@ -32,6 +32,8 @@ type ServiceReport struct {
 	Handoffs       []Handoff
 	Incidents      []Episode
 	MissingLineage int
+	Older          int
+	Cohorts        map[int]*FailureCohort
 
 	Feature, Commit, Recovery                                                 Distribution
 	Releases, CoveredReleases, Eligible, Failed, Immature, Uncovered, Unowned int
@@ -55,9 +57,11 @@ type Episode struct {
 }
 
 type Rollout struct {
-	Deployment, At int64
-	Owner          *int64
-	Failed         *bool
+	Deployment, At             int64
+	WindowDays                 int
+	WindowSource, CohortStatus string
+	Owner                      *int64
+	Failed                     *bool
 }
 
 type Contribution struct {
@@ -122,7 +126,11 @@ type graph struct {
 // BuildDelivery consumes validated, retained facts from a single store.
 // No inference from the order in which different adapters ran.
 func BuildDelivery(events []Evidence, from, now int64, days int) Delivery {
-	d := Delivery{Version: 1, FromMS: from, ThroughMS: now, FollowUpDays: days, Services: map[int64]*ServiceReport{}}
+	return BuildDeliveryWithPolicy(events, from, now, WindowPolicy{DefaultDays: days})
+}
+
+func BuildDeliveryWithPolicy(events []Evidence, from, now int64, policy WindowPolicy) Delivery {
+	d := Delivery{Version: 1, FromMS: from, ThroughMS: now, DefaultWindowDays: policy.DefaultDays, WhatIfDays: policy.WhatIfDays, Services: map[int64]*ServiceReport{}}
 	g := graph{map[ProjectChange]int64{}, map[[3]int64]int64{}, map[[3]int64]int64{}, map[int64]Evidence{}, map[int64][]Evidence{}}
 	services := map[int64][]Evidence{}
 	seen := map[Evidence]bool{}
@@ -163,7 +171,7 @@ func BuildDelivery(events []Evidence, from, now int64, days int) Delivery {
 	}
 	flows := map[ProjectChange]*flowState{}
 	for id, es := range services {
-		d.Services[id] = g.service(es, now, int64(days)*DayMS, flows, approvalCount)
+		d.Services[id] = g.service(es, now, policy, flows, approvalCount)
 	}
 	for _, k := range ordered(flows) {
 		d.Flow = append(d.Flow, flows[k].report(k))
@@ -185,8 +193,8 @@ type changeScope struct {
 	prs   map[int64]bool
 }
 
-func (g graph) service(es []Evidence, now, follow int64, flows map[ProjectChange]*flowState, approvalCount map[ProjectChange]int) *ServiceReport {
-	r := &ServiceReport{Owners: map[int64]int{}}
+func (g graph) service(es []Evidence, now int64, policy WindowPolicy, flows map[ProjectChange]*flowState, approvalCount map[ProjectChange]int) *ServiceReport {
+	r := &ServiceReport{Cohorts: map[int]*FailureCohort{}, Owners: map[int64]int{}}
 	var releases, incidents []interval
 	assignmentByStart := map[[2]int64]Evidence{}
 	prod := map[int64]Evidence{}
@@ -277,7 +285,7 @@ func (g graph) service(es []Evidence, now, follow int64, flows map[ProjectChange
 	for _, id := range slices.Sorted(maps.Keys(prod)) {
 		e := prod[id]
 		t := e.At
-		owners[id] = r.release(id, t, now, follow, assignments, releases, incidents, failures[id])
+		owners[id] = r.release(e, now, policy, assignments, releases, incidents, failures[id])
 		for _, impact := range impacts[id] {
 			if impact.At >= t {
 				earliest(onset, impact.Incident, impact.At)
@@ -402,8 +410,12 @@ func (r *ServiceReport) reduceIncidents(onset map[int64]int64, restores map[int6
 	r.Recovery = distribution(recovery)
 }
 
-func (r *ServiceReport) release(id, t, now, follow int64, assignments []Evidence, releases, incidents []interval, failures []int64) *int64 {
-	row := Rollout{Deployment: id, At: t, Owner: ownerAt(assignments, t)}
+func (r *ServiceReport) release(e Evidence, now int64, policy WindowPolicy, assignments []Evidence, releases, incidents []interval, failures []int64) *int64 {
+	t := e.At
+	row := Rollout{Deployment: e.Deployment, At: t, Owner: ownerAt(assignments, t)}
+	row.WindowDays, row.WindowSource = policy.resolve(e.Service, row.Owner)
+	cohort := r.cohort(row.WindowDays, now, releases)
+	follow := int64(row.WindowDays) * DayMS
 
 	if row.Owner == nil {
 		r.Unowned++
@@ -415,11 +427,21 @@ func (r *ServiceReport) release(id, t, now, follow int64, assignments []Evidence
 		r.CoveredReleases++
 	}
 	switch {
-	case t+follow > now:
+	case t > cohort.ThroughMS:
+		row.CohortStatus = "immature"
+		cohort.Immature++
 		r.Immature++
+	case t <= cohort.AfterMS:
+		row.CohortStatus = "older"
+		cohort.Older++
+		r.Older++
 	case !covered(incidents, t, t+follow):
+		row.CohortStatus = "uncovered"
+		cohort.Uncovered++
 		r.Uncovered++
 	default:
+		row.CohortStatus = "eligible"
+		cohort.Eligible++
 		r.Eligible++
 		failed := false
 		for _, at := range failures {
@@ -429,6 +451,7 @@ func (r *ServiceReport) release(id, t, now, follow int64, assignments []Evidence
 			}
 		}
 		if failed {
+			cohort.Failed++
 			r.Failed++
 		}
 		row.Failed = &failed

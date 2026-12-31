@@ -75,7 +75,7 @@ func TestDeliveryCoverage(t *testing.T) {
 	if *d.Services[2].PerWeek != 0 || d.Services[2].FailureRate != nil {
 		t.Fatal("covered zero")
 	}
-	if *BuildDelivery(es, 1, now, 1).Services[1].FailureRate != 0.5 {
+	if one := BuildDelivery(es, 1, now, 1).Services[1]; one.FailureRate != nil || one.Older != 2 || one.Uncovered != 1 {
 		t.Fatal("follow-up")
 	}
 	s = BuildDelivery(es[:3], 1, now, 7).Services[1]

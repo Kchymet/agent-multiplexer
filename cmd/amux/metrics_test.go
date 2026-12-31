@@ -51,3 +51,14 @@ func TestMetricsDeliveryMissing(t *testing.T) {
 		t.Fatal(string(data), err)
 	}
 }
+
+func TestMetricsWindowDisclosure(t *testing.T) {
+	d := workload.BuildDeliveryWithPolicy([]workload.Evidence{{Kind: workload.VerifiedProd, At: 10, Service: 1, Apply: 2, Deployment: 3}}, 1, 20, workload.WindowPolicy{DefaultDays: 9, WhatIfDays: 7})
+	var b strings.Builder
+	printDelivery(&b, d)
+	for _, want := range []string{"9 day default", "What-if override 7 days", "7d cohort", "release coverage 0/604800000 ms", "1 immature"} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatal(b.String())
+		}
+	}
+}
