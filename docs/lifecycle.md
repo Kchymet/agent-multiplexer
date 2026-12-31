@@ -16,6 +16,28 @@ A workgroup type belongs to its coordinator row. A member can have a separate se
 
 Use a separate durable workgroup for each owner or its supervising team. A member remains subject to its parent’s permissions and lifetime. No project may satisfy its own handoff via its members. Keep service identity independent of a mutable display name, session ID or pool owner.
 
+## Team boundaries and impact routing
+
+See the [curated decisions and complete append-only log](lifecycle-decisions.md), especially [LC-002](lifecycle-decisions.md#lc-002). This is a provisional Team Topologies mapping. A living project approximates a stream-aligned team following its own flow. A service owner maintains a platform or service boundary and publishes interfaces, support expectations and a KB. A reviewer provides enabling support and guardrails. Types describe work, without granting authority.
+
+**X-as-a-service is the default interaction.** Using a published API, module, pipeline or documentation needs no provider permission, collaboration, review or handoff. Normal repository permissions and change management still apply to the consumer’s own work. Editing the API definition, module internals, pipeline implementation or operational policy can change the provider boundary. A shared repository is neither evidence of impact nor a reason to involve every owner.
+
+| Host-attested impact | Routing |
+| --- | --- |
+| Published use only | Explicit use-only declaration and complete resolved evidence. Zero owner receipts. No provider KB transfer. |
+| Internals or contract changed | Route only to the matching group and service. |
+| Posture changed or something created for an owner to operate | Add the responsible service explicitly, including when paths alone would indicate use. |
+| Mixed or renamed | Resolve both old and new paths independently. Union changed services and operational additions. A use match never removes a change obligation. |
+| Unknown path, scope, service, incomplete declaration, invalid mapping or stale evidence | Block normal retirement and correct the evidence or registry. Never treat missing evidence as use. |
+
+### Implementation contract for this draft
+
+1. Grants bound permissible scope. The trusted host attests a complete change manifest at exact commits, including additions, deletions, edits and old/new rename paths. Check normalized paths, repo membership and completeness. Never accept an owner list from the project. Enforce an explicit use-only declaration iff the derived change set is empty.
+2. Registry rules distinguish consumption paths from internal and contract changes. Resolve by repo and last matching glob. Declare creation and operational posture impacts by stable service and group. Validate assignments against the registry. A published-use rule needs no active owner. Reject unresolvable changes. Preserve every affected pair across different paths, repos and rename sides.
+3. For each affected pair, obtain lightweight asynchronous approval of the exact proposal/spec, then approval of the exact PR heads and clean handoff covering both artifacts and changes. Keep these actions distinct. A proposal may be brief, even for a cross-boundary change. Escalate depth by risk. Never infer approval from an advisory answer, generic PR state or another service’s receipt.
+4. Bind the manifest, registry version, artifact commits, spec revision, PR references and head SHAs, operational additions, KB evidence and decision log position to fresh revisions. Authenticate the current assigned owner at approval and revalidate at use. Invalidate affected receipts on change, including a changed head or registry. Host attestation is the source for external changes until verified Git event ingestion exists. Withdraw before edits.
+5. Include both complete templates below in the generated project guide. Condition the service sunset checklist on boundary changes. A use-only project still records its outcome and decisions and verifies its own DoD. No provider paperwork is needed.
+
 ## Deployment and access
 
 The authoritative amux daemon owns the SQLite database on a workstation, personal pool machine or cloud provider host. Use an authenticated operator shell and the host CLI there, including on remote hosts. Enroll existing sessions after placement. Owner acceptance uses the enrolled session's private mailbox on that daemon. All three types use the same paths in each placement. There is no distributed registry, remote management verb, cross-daemon signoff or automatic replication. A project and its enrolled accepting owners must share an authority. Preserve that database and its credential boundary when recovering a host.
@@ -33,6 +55,8 @@ Management and approval use disjoint verbs. A typed owner still needs the live r
 
 ## Operator walkthrough
 
+Draft transition. The first implementation at d16ada7 still over-routes grants. The contract above supersedes that implementation. Keep this PR in draft until the walkthrough and enforcement match.
+
 **Privacy before enrollment.** Living projects permanently retain scoped inbox decision answers, including free text, in the host database and its backups. Records survive successful delivery, normal answer pruning, archive and session deletion. Do not enroll where this retention is inappropriate. Keep secrets out. Limit host and backup access. Export only to authorized readers. Review disclosure and reference sensitive evidence by access-controlled links before opening a docs PR. Never send content or identities to metrics.
 
 Use fixed nonempty tracked repo grants for the project. The default empty creation selection means all tracked and must be narrowed first. Check existing members fit. No membership moves across the project boundary or later grant changes. New members use the same grant ceiling. Use another project for a different scope. Enrollment is immutable, works on existing rows and starts no runtime.
@@ -47,7 +71,7 @@ amux lifecycle match harness backend/session/store.go
 amux lifecycle show "$project"
 ```
 
-Example services.json for an existing owner whose actual ID is abc123. Use stable lowercase group and service slugs. Each pair names exactly one owner. Repeat a pair for several paths or repos. Import is atomic and limited to 256 rules and 64 KiB. Match normalized repo-relative paths with Go path.Match globs, last match wins. A lone * is a repository catch-all. No negation or recursive globstar syntax. Matching is for routing. **Every service in every granted repo must sign**, even if no path matched. An uncovered repo or missing, inactive, ungranted or internal owner blocks publication and normal retirement.
+Example services.json for an existing owner whose actual ID is abc123. Use stable lowercase group and service slugs. Each pair names exactly one owner. Repeat a pair for several paths or repos. Import is atomic and limited to 256 rules and 64 KiB. Match normalized repo-relative paths with Go path.Match globs, last match wins. A lone * is a repository catch-all. No negation or recursive globstar syntax. The final routing rules distinguish use from change. Only changed boundaries require owners.
 
 ```json
 [
@@ -131,10 +155,12 @@ Assess blast radius, cross-service impact, irreversibility and new external, sec
 
 ### Definition of done and sunset checklist
 
+Apply provider approval and KB transfer only to affected services as defined above. Published use creates no dependency on a provider.
+
 - Verify the stated outcome and acceptance tests. Resolve or explicitly transfer remaining risks, duties and follow-ups to named accepting owners.
 - Merge service KB docs, ADRs, superseded links, both intact decision views and verified attribution and rationale for every key decision. Check stable links and access.
 - Validate runbooks and rollback, alerts **and** dashboards. Verify owning teams can operate the change.
-- Confirm exact artifact and change SHAs, log position and affected service matrix. Obtain every owner's explicit current acceptance of **both artifacts and changes**. Reapprove on change.
+- Confirm exact artifact and change SHAs, log position and affected service matrix. Obtain each affected owner's explicit current acceptance of **both artifacts and changes**. Reapprove on change.
 - Confirm normal PR closure and retirement authorization. Archive the project. Keep owners active.
 
 ## Proposed service groups and workgroup map
@@ -161,6 +187,17 @@ Pending maintainer decision it-61dd629f. These are planning labels only. No regi
 | f9708f | Project candidate spanning [merge evidence](https://github.com/Kchymet/pipeline-engine/pull/300) and [export verification](https://github.com/gwynlith/infra/pull/21). |
 | 212920 | Infrastructure project candidate based on [exports](https://github.com/gwynlith/infra/pull/15) and [monitoring](https://github.com/gwynlith/infra/pull/16). |
 
+## Service productivity and local L3 joins
+
+Future contract with 5eaa99 (it-0d4d749d). No new event producers, scheduler, export or metrics in this implementation. Measure DORA per service under its accountable owner. Projects contribute to service outcomes. Do not rank agents or assign a separate deployment to each project.
+
+- Primary lead time runs from proposal creation (earliest linked proposal for combined work) to verified production. Report conventional commit-to-deploy separately. Missing proposal, verification or linkage is unknown. Track coverage and preserve incomplete work separately.
+- Measure deployment frequency from distinct verified production deployments per service and time window. Change failure rate counts distinct deployments linked to failures divided by eligible deployments. Time to restore runs from service incident start to verified restoration. Deduplicate incident and restore IDs.
+- Keep joins on the authoritative side. Normalize owner-operator to owner. Map service_id to registry service and group_id to group. Version assignments by registry revision with half-open intervals [from, to). Resolve accountable owner at verified production. Preserve prior spans through reassignment.
+- Join project log_id and stable change_id to service fanout, proposal creation, optional spec revision and approval, repo + PR + exact heads, verified merge SHA, pipeline apply ID, verified service deployment ID, incident and restore IDs. Many PRs can contribute to one deployment. A change can contribute to several services.
+- Handoff published, accepted and retired records carry project, service, group, revision, log position and event time. Dependency blocked and unblocked records pair by wait ID and carry change, service, blocking group and timestamps. For each change clip waits to its observation window, union overlaps per blocker, then union again across blockers for the change. Report dependency wait and the fraction of elapsed time outside dependency waits. Open waits are censored at the observation cutoff. Never add overlapping fractions or infer active work from unblocked time.
+- No actor identities, event IDs, join keys, decision text, paths, URLs or other content in metrics. Keep provenance and raw spans local under access control. Publish only approved aggregates.
+
 ## Future operation, outside this slice
 
 - **Reviewer triggers.** Authenticate Git push, PR open/update, CI transitions and review requests. Resolve repo and exact head against trusted Git data, match affected paths on both sides of renames, debounce by installation, delivery ID and SHA, and persist bounded retries. Supersede stale work. Recheck head and policy before publishing a comment, risk finding, change request or approval. Start read-only. Require separate least-privilege grants and explicit policy for each outward action.
@@ -174,4 +211,4 @@ Schema 4 adds separate tables keyed by session incarnation and a durable random 
 
 Back up the database and secure the backup before upgrading. Upgrade the authoritative daemon first. A previous binary cannot safely open schema 4. Roll back by restoring the matching pre-upgrade database and binary offline after reconciling newer records and grants. For a behavioral rollback stop enrolling, preserve the journal, and retire existing projects normally. Test on isolated authorities before broader enrollment. Risks include retaining private answers, missed external changes, stale owner bindings, accidental over-broad registry replacement and unavailable owners. Mitigate with consent, evidence freeze and withdrawal, scoped exports, explicit rebind and exceptional audited override.
 
-Verify migration and legacy absence, reopen, fixed scopes, competing publications, owner identity reuse, denials without runtime effects, toggle/force/delete, self-completion receipts, host versus mailbox permissions, retries and journal durability. On each deployment enroll an existing test session on its authority, compare show before and after restart, check a remote archive denial, then collect signoff and verify the normal archive response. No external service, owner or scheduler should appear from enrollment.
+Verify use-only flow without owners, mixed changes, both rename sides, posture and creation additions, unresolved paths, stale approvals, migration and legacy absence, reopen, fixed scopes, competing publications, owner identity reuse, denials without runtime effects, toggle/force/delete, self-completion receipts, host versus mailbox permissions, retries and journal durability. On each deployment enroll an existing test session on its authority, compare show before and after restart, check a remote archive denial, then collect signoff and verify the normal archive response. No external service, owner or scheduler should appear from enrollment.

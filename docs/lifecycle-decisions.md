@@ -1,0 +1,27 @@
+# Lifecycle design decisions
+
+## Curated view
+
+[LC-002](#lc-002) is current. Use published services independently. Route proposals, PR review and handoff only to the owners of changed service boundaries. [LC-003](#lc-003) defines how to measure the resulting flow per service.
+
+## Complete append-only record
+
+Never rewrite or remove an entry. Append clarifications, supersessions and reversals with stable predecessor links. The inbox references below require access to the originating host. This record does not confer approval of any PR.
+
+### LC-001
+
+- **What and when** — The first draft of [PR #367](https://github.com/Kchymet/agent-multiplexer/pull/367) used every service in each project grant as the retirement set. Recorded 2026-12-31. See the [original design at d16ada7](https://github.com/Kchymet/agent-multiplexer/blob/d16ada79e8efcd3bc7f6d184dd03db8cc3216856/docs/lifecycle.md).
+- **Why and alternatives** — A conservative set avoided trusting a project’s own change list. Alternatives included path-based impact and manually assigned services.
+- **Attribution and approvers** — Agent design it-dda80634, followed by coordinator implementation direction favoring fixed grants and conservative routing. No individually verified human approver recorded. See the [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367) and restricted workgroup context d1a693.
+
+### LC-002
+
+- **What and when** — On 2026-12-31 the maintainer superseded [LC-001](#lc-001). Inbox reference `d-gdgj7xukwr`. Default to X-as-a-service. A consumer of published APIs, modules, pipelines or docs needs no permission, collaboration, approval or handoff from that service. Changing internals, a contract or operational posture, or creating something an owner will operate requires asynchronous proposal/spec and PR approval plus clean handoff from each affected owner.
+- **Why and alternatives** — Repository grants overstate impact and turn independent use into queues. Reject both all-repo approval and a project-selected skip flag. Use host-attested paths, both sides of renames, explicit operational impact and registry boundaries. Unresolved impact blocks.
+- **Attribution and approvers** — Maintainer direction relayed by the coordinator in workgroup d1a693. Individual identity, exact decision time and additional approvers are unrecorded. The authority here is design direction. Separate owner receipts are required for affected changes. [PR and discussion](https://github.com/Kchymet/agent-multiplexer/pull/367).
+
+### LC-003
+
+- **What and when** — On 2026-12-31 adopt the [local L3 join contract](lifecycle.md#service-productivity-and-local-l3-joins) for future measurement. Link to [LC-002](#lc-002), workgroup 5eaa99 and restricted coordination item `it-0d4d749d`.
+- **Why and alternatives** — Service-level DORA preserves operational accountability while showing project contributions. Avoid counting one deployment per contributing PR, attributing past service outcomes to today’s owner or summing overlapping waits.
+- **Attribution and approvers** — Coordinator relayed maintainer requirements and 5eaa99 alignment. Individual actor and additional approvers unverified. [PR and discussion](https://github.com/Kchymet/agent-multiplexer/pull/367). No telemetry implementation authorized here.
