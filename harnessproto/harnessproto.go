@@ -16,8 +16,12 @@ import (
 	"bufio"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // Version is the current protocol version. v1 is the in-process/stdio harness
@@ -506,19 +510,103 @@ type HarnessMsg struct {
 	DirectApproval *DirectApprovalVerify `json:"directApproval,omitempty"`
 }
 
-// Conn is a typed harnessproto connection: one JSON object per line over any byte
-// stream (unix socket, TCP under TLS, stdio, net.Pipe). Writes are serialized;
-// reads return whole lines regardless of length, so large base64 pane payloads
-// stream fine.
-type Conn struct {
-	rwc io.ReadWriteCloser
-	r   *bufio.Reader
-	mu  sync.Mutex // serializes concurrent writers
+// Frame limits (GSR-027, GSR-049). A connection with a read limit fails a line
+// that would exceed it, so a peer that never sends a newline, or sends one
+// oversized line, cannot grow the reader's memory without bound. The limit is
+// opt-in: NewConn keeps the historical unbounded behavior until a caller sets
+// one with SetReadLimit.
+const (
+	// MaxFrameBytes is the suggested bound on one JSON line, newline included,
+	// once the peer is authenticated. It matches amux's internal line codec and
+	// leaves room for base64 pane payloads.
+	MaxFrameBytes = 8 << 20
+	// HandshakeFrameBytes is the suggested bound for a connection's first,
+	// unauthenticated frame (hello, register, provider-revoke). A server applies
+	// it with SetReadLimit before authentication and raises the limit once the
+	// peer is authenticated.
+	HandshakeFrameBytes = 64 << 10
+	// HandshakeTimeout is the suggested deadline for completing the opening
+	// exchange. Apply it with SetDeadline and clear it (zero time) afterwards.
+	HandshakeTimeout = 10 * time.Second
+)
+
+// ErrFrameTooLarge reports a line longer than the connection's read limit. The
+// stream position is undefined after it: close the connection.
+var ErrFrameTooLarge = errors.New("harnessproto: frame exceeds read limit")
+
+// ErrDeadlineUnsupported reports a deadline request on a stream that has no
+// deadlines (for example plain stdio). net.Conn and *tls.Conn support them.
+var ErrDeadlineUnsupported = errors.New("harnessproto: stream does not support deadlines")
+
+// FrameTooLargeError carries the limit that was exceeded. It matches
+// ErrFrameTooLarge with errors.Is.
+type FrameTooLargeError struct{ Limit int }
+
+func (e *FrameTooLargeError) Error() string {
+	return fmt.Sprintf("harnessproto: frame exceeds read limit of %d bytes", e.Limit)
 }
 
-// NewConn wraps a stream for harnessproto framing.
+// Is makes errors.Is(err, ErrFrameTooLarge) true.
+func (e *FrameTooLargeError) Is(target error) bool { return target == ErrFrameTooLarge }
+
+// Conn is a typed harnessproto connection: one JSON object per line over any byte
+// stream (unix socket, TCP under TLS, stdio, net.Pipe). Writes are serialized.
+// Reads return whole lines, so large base64 pane payloads stream fine. With a
+// read limit set (SetReadLimit), an oversized or newline-free line fails with
+// ErrFrameTooLarge instead. Reads are meant for one goroutine at a time.
+type Conn struct {
+	rwc   io.ReadWriteCloser
+	r     *bufio.Reader
+	mu    sync.Mutex   // serializes concurrent writers
+	limit atomic.Int64 // per-line read bound; 0 means unbounded
+}
+
+// NewConn wraps a stream for harnessproto framing. It has no read limit, as
+// before; call SetReadLimit to bound reads.
 func NewConn(rwc io.ReadWriteCloser) *Conn {
 	return &Conn{rwc: rwc, r: bufio.NewReaderSize(rwc, 64*1024)}
+}
+
+// SetReadLimit bounds each later line read to n bytes, newline included; n <= 0
+// removes the bound. Typical server use: HandshakeFrameBytes until the peer
+// authenticates, then MaxFrameBytes or a configured value. A client can apply
+// MaxFrameBytes for the whole connection.
+func (c *Conn) SetReadLimit(n int) {
+	if n < 0 {
+		n = 0
+	}
+	c.limit.Store(int64(n))
+}
+
+// ReadLimit reports the current per-line read bound; 0 means unbounded.
+func (c *Conn) ReadLimit() int { return int(c.limit.Load()) }
+
+// SetDeadline sets the read and write deadline of the underlying stream; the
+// zero time clears it. It returns ErrDeadlineUnsupported when the stream has
+// no deadlines. A read or write past the deadline fails with an error matching
+// os.ErrDeadlineExceeded; close the connection then.
+func (c *Conn) SetDeadline(t time.Time) error {
+	if d, ok := c.rwc.(interface{ SetDeadline(time.Time) error }); ok {
+		return d.SetDeadline(t)
+	}
+	return ErrDeadlineUnsupported
+}
+
+// SetReadDeadline is SetDeadline for reads only (for example a rolling idle
+// deadline).
+func (c *Conn) SetReadDeadline(t time.Time) error {
+	if d, ok := c.rwc.(interface{ SetReadDeadline(time.Time) error }); ok {
+		return d.SetReadDeadline(t)
+	}
+	return ErrDeadlineUnsupported
+}
+
+// SetWriteDeadline is SetDeadline for writes only.
+func (c *Conn) SetWriteDeadline(t time.Time) error {
+	if d, ok := c.rwc.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		return d.SetWriteDeadline(t)
+	}
+	return ErrDeadlineUnsupported
 }
 
 func (c *Conn) Close() error { return c.rwc.Close() }
@@ -535,8 +623,35 @@ func (c *Conn) write(v any) error {
 	return err
 }
 
+// readLine returns the next line, newline included, or a *FrameTooLargeError as
+// soon as the line would exceed a set read limit. With a limit it never holds
+// more than the limit plus the reader's fixed buffer.
+func (c *Conn) readLine() ([]byte, error) {
+	limit := int(c.limit.Load())
+	var line []byte
+	for {
+		fragment, err := c.r.ReadSlice('\n')
+		if limit > 0 && len(line)+len(fragment) > limit {
+			return nil, &FrameTooLargeError{Limit: limit}
+		}
+		switch err {
+		case nil:
+			if line == nil {
+				// Aliases the reader's buffer; valid until the next read, and
+				// read decodes it before returning.
+				return fragment, nil
+			}
+			return append(line, fragment...), nil
+		case bufio.ErrBufferFull:
+			line = append(line, fragment...)
+		default:
+			return nil, err
+		}
+	}
+}
+
 func (c *Conn) read(v any) error {
-	line, err := c.r.ReadBytes('\n')
+	line, err := c.readLine()
 	if err != nil {
 		return err
 	}
