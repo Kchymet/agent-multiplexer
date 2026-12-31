@@ -78,7 +78,9 @@ puts it back.`,
 				Summary: "health check: versions, compatibility, dependencies and runtime",
 				Detail: `Reports the CLI, daemon and database versions and their compatibility, the
 dependencies amux launches, saved settings versus environment overrides, the
-Harness cloud connection (amux cloud) and the device listener (amux device).`,
+Harness cloud connection (amux cloud) and the device listener (amux device).
+Inside a macOS session, checks this pane's Git and GitHub CLI selection and
+GitHub authentication, just like amux agent health.`,
 			},
 			{
 				Name: "update", Group: groupManage, Args: "[--check] [--force] [--restart-daemon]", run: cmdUpdate,
