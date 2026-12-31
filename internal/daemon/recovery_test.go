@@ -19,10 +19,52 @@ import (
 	"amux/internal/items"
 	"amux/internal/panespec"
 	"amux/internal/store"
+	hp "github.com/kchymet/agent-multiplexer/harnessproto"
 )
 
 const assignmentLine = `{"type":"user","message":{"content":"fix the build"}}` + "\n"
 const pauseLine = `{"type":"assistant","message":{"content":[{"type":"text","text":"Should I proceed?"}],"stop_reason":"end_turn"}}` + "\n"
+
+func enableRecovery(t *testing.T, d *Daemon) {
+	t.Helper()
+	if err := amuxcfg.Write(map[string]json.RawMessage{"recovery": json.RawMessage(`{"enabled":true}`)}); err != nil {
+		t.Fatal(err)
+	}
+	d.recovery = newRecoveryScheduler()
+	if d.recovery == nil {
+		t.Fatal("scheduler disabled")
+	}
+}
+
+func TestRecoveryDisabled(t *testing.T) {
+	for _, raw := range []string{"", "{}", `{"enabled":false}`} {
+		t.Run("config"+raw, func(t *testing.T) {
+			isolateControl(t)
+			if raw != "" {
+				if err := amuxcfg.Write(map[string]json.RawMessage{"recovery": json.RawMessage(raw)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			d := New("", nil, time.Hour)
+			defer d.cancelDeferredLife()
+			if d.recovery != nil {
+				t.Fatal("recovery enabled without opt-in")
+			}
+			for _, runtime := range []string{"claude", "codex"} {
+				s := putCoordinator(t, runtime, runtime)
+				if d.managedRecovery(s) {
+					t.Fatal("restart intercepted")
+				}
+				spec := &panespec.LaunchSpec{Session: s}
+				work := &codexapp.RestartWork{GoalKey: "goal"}
+				got := d.restartIntent(startIntent{record: &restartRecord{Runtime: runtime, Conversation: s.ClaudeID, ResumeWork: true, Codex: work}}, spec)
+				if !spec.ResumeWork || got != work {
+					t.Fatal("legacy restart lost", runtime)
+				}
+			}
+		})
+	}
+}
 
 func recoveryFixture(t *testing.T, tail string) (*Daemon, *fakeEngine, store.Session, string) {
 	t.Helper()
@@ -33,7 +75,7 @@ func recoveryFixture(t *testing.T, tail string) (*Daemon, *fakeEngine, store.Ses
 	if !ok || err != nil {
 		t.Fatal(err)
 	}
-	d.recovery = newRecoveryScheduler()
+	enableRecovery(t, d)
 	d.sessions = []core.Session{{ID: s.ID, RootID: s.RootID, Section: core.SectionWorkgroups, Source: "workspace"}}
 	d.answers, err = store.Open()
 	if err != nil {
@@ -187,7 +229,7 @@ func TestRecoveryAdmissionAndOptOut(t *testing.T) {
 	d.sessions[0].SubState = "waiting_review"
 	d.recoveryTick(t.Context(), s.ID, now)
 	d.sessions[0].SubState = ""
-	if err := amuxcfg.Write(map[string]json.RawMessage{"recovery": json.RawMessage(`{"exclude":["test-root"]}`)}); err != nil {
+	if err := amuxcfg.Write(map[string]json.RawMessage{"recovery": json.RawMessage(`{"enabled":true,"exclude":["test-root"]}`)}); err != nil {
 		t.Fatal(err)
 	}
 	d.recovery = newRecoveryScheduler()
@@ -207,13 +249,14 @@ func TestRecoveryNativeTurn(t *testing.T) {
 	isolateControl(t)
 	t.Setenv("AMUX_JAIL", "off")
 	d := New("", nil, time.Hour)
+	enableRecovery(t, d)
 	d.engine = newFakeEngine()
 	d.codex = codexapp.NewManager(t.Context(), "")
 	t.Cleanup(func() { d.cancelDeferredLife(); d.deferredWG.Wait(); d.codex.Shutdown() })
 	root := putCoordinator(t, "wg", "codex")
-	d.sessions = []core.Session{{ID: root.ID, IsRoot: true, Role: store.RoleCoordinator}}
+	d.sessions = []core.Session{{ID: root.ID, IsRoot: true, Role: store.RoleCoordinator, ControlMode: hp.ControlModeStructured}}
 	server := newGoalAppServer(t)
-	sup, err := d.codex.Ensure(t.Context(), root.ID, root.Dir, nil, []string{"sleep", "60"}, server.endpoint, "", "", "", codexapp.LaunchOptions{Goals: true})
+	sup, err := d.codex.Ensure(t.Context(), root.ID, root.Dir, nil, []string{"sleep", "60"}, server.endpoint, "", "", "", codexapp.LaunchOptions{Goals: true, ScheduledRecovery: d.managedRecovery(root)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,22 +311,75 @@ func TestRecoveryNativeTurn(t *testing.T) {
 	if len(p) != 1 {
 		t.Fatalf("open permissions %v", p)
 	}
-	for _, gen := range []string{"wrong", p[0].Generation} {
-		raw, _ := json.Marshal(map[string]any{"allow_once": []map[string]string{{"session": root.ID, "runtime_generation": gen, "request_id": p[0].RequestID}}})
-		if err := amuxcfg.Write(map[string]json.RawMessage{"recovery": raw}); err != nil {
-			t.Fatal(err)
+	d.recoveryTick(t.Context(), root.ID, now)
+	heads, err := d.answers.AnswerHeads(time.Now().UnixMilli())
+	if err != nil || len(heads) != 0 || len(sup.OpenApprovals()) != 1 {
+		t.Fatalf("residual approval consumed %+v %v", heads, err)
+	}
+	entries := d.queueOverview(nil).Entries
+	if len(entries) != 1 || entries[0].RequestID != p[0].RequestID {
+		t.Fatalf("permission missing from inbox %+v", entries)
+	}
+}
+
+func TestRecoveryProgressThenKill(t *testing.T) {
+	const tail = `{"type":"assistant","message":{"content":[{"type":"text","text":"I can review the patch or push if tests pass. I will wait until the build finishes."},{"type":"tool_use","id":"build","name":"Bash","input":{"command":"go test ./..."}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"build","content":"pass"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"second","name":"Bash","input":{"command":"go vet ./..."}}],"stop_reason":"tool_use"}}
+`
+	d, _, s, _ := recoveryFixture(t, tail)
+	// SIGKILL leaves no exit hook or final turn event. An old closed PR
+	// must not suppress the new assignment.
+	prs := hp.SessionPRs{{State: "merged"}, {State: "closed"}}
+	d.sessions[0].PRs = &prs
+	count := 0
+	d.resolve = func(spec panespec.LaunchSpec, tab int) (string, []string, []string, error) {
+		count++
+		if spec.ResumePrompt != continuation.Prompt(continuation.Crash) {
+			t.Fatalf("unexpected prompt %q", spec.ResumePrompt)
 		}
-		d.recoveryTick(t.Context(), root.ID, now)
-		heads, err := d.answers.AnswerHeads(time.Now().UnixMilli())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if gen == "wrong" && len(heads) != 0 {
-			t.Fatal("approved stale generation")
-		}
-		if gen != "wrong" && (len(heads) != 1 || heads[0].Decision != core.SteerAllow) {
-			t.Fatalf("authorization %v", heads)
-		}
+		return "", nil, []string{"claude"}, nil
+	}
+	now := time.Now()
+	d.recoveryTick(t.Context(), s.ID, now)
+	d.recoveryTick(t.Context(), s.ID, now.Add(time.Minute))
+	if count != 1 {
+		t.Fatalf("recoveries %d", count)
+	}
+	markBusy(t, s.ID)
+	d.recovery = newRecoveryScheduler()
+	d.recoveryTick(t.Context(), s.ID, now.Add(2*time.Minute))
+	value, ok := d.recovery.status.Load(s.ID)
+	if !ok || !strings.Contains(value.(string), "last resume") {
+		t.Fatalf("lost status %v", value)
+	}
+}
+
+func TestRecoveryFulfilledWaits(t *testing.T) {
+	for _, tc := range []struct{ name, input, after string }{
+		{"ScheduleWakeup", `{"delaySeconds":60}`, `{"type":"user","message":{"content":"<scheduled-wakeup>check the build</scheduled-wakeup>"}}` + "\n"},
+		{"Bash", `{"command":"sleep 30"}`, ""},
+		{"Sleep", "{}", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tool := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"wait","name":"` + tc.name + `","input":` + tc.input + `}],"stop_reason":"tool_use"}}` + "\n"
+			result := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"wait","content":"ok"}]}}` + "\n"
+			d, _, s, path := recoveryFixture(t, tool)
+			if c, _ := d.recoveryCandidate(s.ID, false); c.identity != "" {
+				t.Fatal("woke while sleeping")
+			}
+			f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if _, err = f.WriteString(result + tc.after + strings.Replace(pauseLine, "Should I proceed?", "Waiting for permission to continue.", 1)); err != nil {
+				t.Fatal(err)
+			}
+			if c, _ := d.recoveryCandidate(s.ID, false); c.reason != continuation.Continue {
+				t.Fatalf("hold survived fulfillment %+v", c)
+			}
+		})
 	}
 }
 
@@ -292,5 +388,81 @@ func TestRecoveryGoalPrompt(t *testing.T) {
 	next := claudegoal.OnPrompt(g, continuation.Prompt(continuation.Cancel), time.Now())
 	if next.Objective != g.Objective || next.Created != g.Created || next.Continuations != 5 {
 		t.Fatalf("goal changed %+v", next)
+	}
+}
+
+func TestRecoveryNativeRestart(t *testing.T) {
+	isolateControl(t)
+	t.Setenv("AMUX_JAIL", "off")
+	d := New("", nil, time.Hour)
+	enableRecovery(t, d)
+	d.engine = newFakeEngine()
+	d.codex = codexapp.NewManager(t.Context(), "")
+	t.Cleanup(func() { d.cancelDeferredLife(); d.deferredWG.Wait(); d.codex.Shutdown() })
+	root := putCoordinator(t, "wg", "codex")
+	d.sessions = []core.Session{{ID: root.ID, IsRoot: true, Role: store.RoleCoordinator, ControlMode: hp.ControlModeStructured}}
+	launch := func(server *goalAppServer) *codexapp.Supervisor {
+		sup, err := d.codex.Ensure(t.Context(), root.ID, root.Dir, nil, []string{"sleep", "60"}, server.endpoint, "", "", "", codexapp.LaunchOptions{Goals: true, ScheduledRecovery: d.managedRecovery(root)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sup
+	}
+	server := newGoalAppServer(t)
+	launch(server)
+	goal := map[string]any{"threadId": server.threadID, "objective": "ship", "status": "active", "createdAt": 123}
+	server.notify("turn/started", map[string]any{"threadId": server.threadID, "turn": map[string]any{"id": "old"}})
+	server.notify("turn/completed", map[string]any{"threadId": server.threadID, "turn": map[string]any{"id": "old", "status": "completed"}})
+	server.notify("thread/goal/updated", map[string]any{"threadId": server.threadID, "goal": goal})
+	deadline := time.Now().Add(5 * time.Second)
+	for codexapp.ActiveGoalKey(root.ID, server.threadID) == "" || codexapp.ResumeThread(root.ID, "") == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("no saved native goal")
+		}
+		time.Sleep(time.Millisecond * 10)
+	}
+	d.codex.Close(root.ID)
+	d.pendingRestore = []restartRecord{{Key: engine.Key{AgentID: root.ID, Tab: panespec.TabAgent}, Runtime: "codex", Conversation: root.ClaudeID}}
+	d.restoreLiveAgents(t.Context())
+	if r, err := readRecovery(root.ID); err != nil || r.Reason != continuation.Restart || r.Attempts != 0 {
+		t.Fatalf("restore did not stage native goal %+v %v", r, err)
+	}
+	goal["status"] = "paused"
+	resumed := newGoalAppServer(t, goal)
+	sup := launch(resumed)
+	if sup.PendingRecovery() == "" {
+		t.Fatal("lost native restart intent")
+	}
+	now := time.Now()
+	d.sessions[0].SubState = hp.RollupWaitingReview
+	d.recoveryTick(t.Context(), root.ID, now.Add(-time.Hour))
+	d.sessions[0].SubState = ""
+	d.recoveryTick(t.Context(), root.ID, now)
+	r, err := readRecovery(root.ID)
+	if err != nil || r.Reason != continuation.Restart || !r.Due.After(now) {
+		t.Fatalf("no stagger %+v %v", r, err)
+	}
+	capped := r
+	capped.Attempts = 3
+	if err := capped.save(root.ID); err != nil {
+		t.Fatal(err)
+	}
+	d.recoveryTick(t.Context(), root.ID, now.Add(time.Minute))
+	if len(resumed.starts)+len(resumed.sets) != 0 {
+		t.Fatal("native restart bypassed review, stagger or cap")
+	}
+	if err := r.save(root.ID); err != nil {
+		t.Fatal(err)
+	}
+	d.recoveryTick(t.Context(), root.ID, now.Add(time.Minute))
+	d.recoveryTick(t.Context(), root.ID, now.Add(2*time.Minute))
+	if len(resumed.starts) != 1 || len(resumed.sets) != 1 {
+		t.Fatalf("starts %d sets %d", len(resumed.starts), len(resumed.sets))
+	}
+	if start := <-resumed.starts; !strings.Contains(start, continuation.Prompt(continuation.Restart)) || !strings.Contains(start, server.threadID) {
+		t.Fatal(start)
+	}
+	if set := <-resumed.sets; !strings.Contains(set, `"status":"active"`) || strings.Contains(set, "objective") || strings.Contains(set, "budget") {
+		t.Fatal(set)
 	}
 }

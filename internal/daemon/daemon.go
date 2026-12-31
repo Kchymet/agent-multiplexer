@@ -1631,7 +1631,7 @@ func (d *Daemon) ensureSupervisorSpec(ctx context.Context, spec panespec.LaunchS
 		work = restart[0]
 	}
 	published, _, err := d.publishPermissionRuntime(agentID, func() (any, error) {
-		return d.codex.Ensure(ctx, agentID, dir, env, argv, endpoint, sess.Model, sess.Prompt, sess.ClaudeID, codexapp.LaunchOptions{Sandbox: panespec.CodexSandboxForLaunch(), RestartWork: work, Goals: agent.NativeGoals(sess), SuppressRecovery: d.suppressNativeRecovery(sess)})
+		return d.codex.Ensure(ctx, agentID, dir, env, argv, endpoint, sess.Model, sess.Prompt, sess.ClaudeID, codexapp.LaunchOptions{Sandbox: panespec.CodexSandboxForLaunch(), RestartWork: work, Goals: agent.NativeGoals(sess), ScheduledRecovery: d.managedRecovery(sess)})
 	})
 	if err != nil {
 		return nil, err
@@ -1754,6 +1754,19 @@ func (d *Daemon) restoreLiveAgents(ctx context.Context) {
 		}
 		if !d.restorable(k.AgentID) {
 			continue // deleted or archived while the daemon was down
+		}
+		// Opening a native thread with an active goal can itself start work.
+		// Leave that handshake to the scheduler after holds and backoff.
+		if d.recovery != nil {
+			if s, ok, err := lookupSession(k.AgentID); err == nil && ok && d.managedRecovery(s) && d.structuredControl(s) {
+				thread := codexapp.ResumeThread(s.ID, s.ClaudeID)
+				if thread != "" && codexapp.ActiveGoalKey(s.ID, thread) != "" {
+					if d.recoveryEnabled(s) {
+						d.stageRestart(s, &k)
+					}
+					continue
+				}
+			}
 		}
 		if err := d.startAgent(ctx, k.AgentID, k); err != nil {
 			// The session stays stopped. Say so where its owner looks (the

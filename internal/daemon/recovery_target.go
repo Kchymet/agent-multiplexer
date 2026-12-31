@@ -19,10 +19,10 @@ import (
 )
 
 type recoveryTarget struct {
-	session                  store.Session
-	identity, reason, thread string
-	live                     any
-	e                        recoveryEvidence
+	session                           store.Session
+	identity, reason, thread, goalKey string
+	live                              any
+	e                                 recoveryEvidence
 }
 
 func reviewHold(row core.Session) bool {
@@ -31,43 +31,12 @@ func reviewHold(row core.Session) bool {
 	}
 	if row.PRs != nil {
 		for _, pr := range *row.PRs {
-			if pr.State == "merged" || pr.State == "closed" || (pr.State == "open" && !pr.Draft && pr.Checks != "fail" && pr.Mergeable != "conflicting" && pr.ReviewDecision != "changes_requested") {
+			if pr.State == "open" && !pr.Draft && pr.Checks != "fail" && pr.Mergeable != "conflicting" && pr.ReviewDecision != "changes_requested" {
 				return true
 			}
 		}
 	}
 	return false
-}
-
-// Codex can reactivate a native goal during thread/resume, before the first
-// scheduler tick. Check durable holds on that path too. Called while the
-// permission gate publishes a supervisor, so never try to bind a request.
-func (d *Daemon) suppressNativeRecovery(s store.Session) bool {
-	if !d.recoveryEnabled(s) {
-		return true
-	}
-	thread := codexapp.ResumeThread(s.ID, s.ClaudeID)
-	if thread == "" {
-		return false
-	}
-	if row, ok := d.find(s.ID); ok && reviewHold(row) {
-		return true
-	}
-	r, err := readRecovery(s.ID)
-	if err != nil {
-		return true
-	}
-	if d.answers != nil {
-		if pending, err := d.answers.AnswerPending(s.ID); err != nil || pending {
-			return true
-		}
-	}
-	page, err := runtimeevents.History(runtimeevents.Record{Runtime: "codex", Structured: true, Path: codexapp.EventLogPathFor(s.ID)}, 0, 256)
-	if err != nil {
-		return r.Stopped
-	}
-	e := recoveryHistory(page, thread)
-	return e.held || (r.Stopped && r.Identity == thread && e.assignment <= r.Assignment)
 }
 
 func (d *Daemon) recoveryCandidate(id string, restart bool) (recoveryTarget, string) {
@@ -149,10 +118,14 @@ func (d *Daemon) recoveryCandidate(id string, restart bool) (recoveryTarget, str
 			}
 			g, present, known := sup.ObservedGoal()
 			if present || goal {
-				if !known || !present || g.Status != codexapp.GoalActive {
+				pending := sup.PendingRecovery()
+				if !known || !present || (g.Status != codexapp.GoalActive && !(g.Status == codexapp.GoalPaused && pending != "")) {
 					return none, ""
 				}
 				key = sup.RestartWork().GoalKey
+				if pending != "" && pending == key && e.reason == "" {
+					e.reason = continuation.Restart
+				}
 				if key == "" {
 					return none, ""
 				}
@@ -164,6 +137,7 @@ func (d *Daemon) recoveryCandidate(id string, restart bool) (recoveryTarget, str
 			}
 		}
 	}
+	c.goalKey = key
 	c.identity = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%s/%s/%s", s.RootID, s.Created, kind, c.thread, key))))
 	c.e = e
 	c.reason = e.reason
@@ -187,45 +161,63 @@ func (d *Daemon) recoveryCandidate(id string, restart bool) (recoveryTarget, str
 	return c, ""
 }
 
-// Return false only when no input could have reached a runtime. The durable
-// fence stays up after an uncertain write, including a lost turn/start reply.
-func (d *Daemon) resumeCandidate(ctx context.Context, c recoveryTarget, text string) bool {
+type recoveryStarter struct {
+	sup *codexapp.Supervisor
+	key string
+}
+
+func (a recoveryStarter) BeginPrompt(ctx context.Context, text string) (func(context.Context) error, error) {
+	return a.sup.BeginRecovery(ctx, text, a.key)
+}
+
+// Keep the durable fence up after an uncertain write, including a lost turn/start reply.
+func (d *Daemon) resumeCandidate(ctx context.Context, c recoveryTarget, text string) prwatch.Delivery {
 	s := c.session
 	if c.live == nil {
 		if !d.structuredControl(s) {
-			return d.startAgentWith(ctx, s.ID, startIntent{recoveryPrompt: text, thread: c.thread}) == nil
+			if d.startAgentWith(ctx, s.ID, startIntent{recoveryPrompt: text, thread: c.thread}) != nil {
+				return prwatch.Deferred
+			}
+			return prwatch.Delivered
 		}
 		sup, err := d.ensureSupervisor(ctx, s.ID)
 		if err != nil {
-			return false
+			return prwatch.Deferred
 		}
 		if sup.ThreadID() != c.thread {
-			return true
+			return prwatch.Deferred
 		}
-		// thread/resume and the native goal observer own this continuation.
-		if _, present, _ := sup.ObservedGoal(); present || agent.NativeGoals(s) {
-			return true
+		// A changed or newly paused goal is never a substitute for the
+		// assignment we admitted. Recheck after the thread handshake.
+		if _, present, known := sup.ObservedGoal(); !known || present != (c.goalKey != "") || sup.RestartWork().GoalKey != c.goalKey {
+			return prwatch.Deferred
 		}
 		if ok, _ := sup.AtSafePoint(); !ok {
-			return true
+			return prwatch.Deferred
 		}
 		c.live = sup
 	}
 	if sup, ok := c.live.(*codexapp.Supervisor); ok {
-		result, _ := d.beginStructuredPRWake(ctx, s.ID, sup, text)
-		return result != prwatch.Deferred
+		result, _ := d.beginStructuredPRWake(ctx, s.ID, recoveryStarter{sup, c.goalKey}, text)
+		return result
 	}
 	in, ok := c.live.(engine.Instance)
 	if !ok {
-		return false
+		return prwatch.Deferred
 	}
 	h := agent.HarnessFor(s.Agent)
 	keys := h.Keys()
 	payload, err := steerPayload(core.SteerPrompt, keys, map[string]string{core.SteerText: text})
 	if err != nil {
-		return false
+		return prwatch.Deferred
 	}
 	wrote := false
 	err = d.deliverTyped(ctx, typedRequest{harness: h, session: s, instance: in, keys: keys, payload: payload, text: text, automated: true, recovery: true, beforeInput: func() { wrote = true }})
-	return err == nil || wrote
+	if err == nil {
+		return prwatch.Delivered
+	}
+	if wrote {
+		return prwatch.Indeterminate
+	}
+	return prwatch.Deferred
 }

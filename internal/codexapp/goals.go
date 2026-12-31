@@ -126,7 +126,7 @@ func (s *Supervisor) RestartWork() RestartWork {
 func (s *Supervisor) restartWorkLocked() RestartWork {
 	w := RestartWork{ThreadID: s.threadID}
 	if s.goal != nil {
-		if s.goal.Status == GoalActive {
+		if s.goal.Status == GoalActive || (s.goal.Status == GoalPaused && s.pendingRecovery == s.goal.key()) {
 			w.GoalKey = s.goal.key()
 		}
 	} else if s.curTurn != "" && len(s.approvals.open()) == 0 && len(s.inputs.open()) == 0 {
@@ -171,6 +171,7 @@ func (s *Supervisor) recordGoalLocked(g *threadGoal) {
 		s.goal = g
 		return
 	}
+	s.pendingRecovery = ""
 	s.goal = g
 	s.goalRevision++
 	s.persistGoalIntentLocked()
@@ -260,7 +261,7 @@ func (s *Supervisor) readGoal(ctx context.Context) (*threadGoal, error) {
 // only paused → active, never a blocked, usage- or budget-limited or complete
 // goal — those are Codex's own stops (a failing turn, an exhausted budget) and
 // reactivating them could loop on the same failure. No turn is started for a
-// goal: Codex continues an activated goal itself.
+// goal by default. Opt-in scheduled recovery defers both operations to BeginRecovery.
 func (s *Supervisor) restoreGoal(ctx context.Context, resumed bool, w *RestartWork) error {
 	intent, recorded := loadGoalIntent(s.cfg.GoalIntentPath)
 	goal, err := s.readGoal(ctx)
@@ -273,7 +274,17 @@ func (s *Supervisor) restoreGoal(ctx context.Context, resumed bool, w *RestartWo
 		return nil
 	}
 	if goal != nil {
-		if !s.cfg.SuppressRecovery && goal.Status == GoalPaused && goalWasActive(intent, recorded, w, threadID, goal.key()) {
+		matched := goalWasActive(intent, recorded, w, threadID, goal.key())
+		if s.cfg.ScheduledRecovery && matched && (goal.Status == GoalPaused || goal.Status == GoalActive) {
+			// Keep the prior active identity across another crash during backoff.
+			// The scheduler submits the exact continuation before reactivation.
+			s.mu.Lock()
+			if sameGoal(s.goal, goal) && s.curTurn == "" {
+				s.pendingRecovery = goal.key()
+			}
+			s.mu.Unlock()
+		}
+		if !s.cfg.ScheduledRecovery && goal.Status == GoalPaused && matched {
 			// Change status only: preserve the objective, budget and usage.
 			params := map[string]any{"threadId": threadID, "status": GoalActive}
 			if err := s.setGoal(ctx, params, "goal resumed: it was active before the restart or disconnect", nil); err != nil {
@@ -288,13 +299,57 @@ func (s *Supervisor) restoreGoal(ctx context.Context, resumed bool, w *RestartWo
 	if w == nil || w.ThreadID != threadID {
 		return nil
 	}
-	if !s.cfg.SuppressRecovery && w.Continue && w.GoalKey == "" {
+	if !s.cfg.ScheduledRecovery && w.Continue && w.GoalKey == "" {
 		_, err := s.rpc.call(ctx, "turn/start", map[string]any{"threadId": w.ThreadID, "input": inputBlocks(agent.ResumeWorkPrompt)})
 		if err != nil {
 			return fmt.Errorf("codexapp continue interrupted work: %w", err)
 		}
 	}
 	return nil
+}
+
+// PendingRecovery is set only by a matching restore. A user pause, a new
+// assignment or a different goal revokes that authorization.
+func (s *Supervisor) PendingRecovery() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pendingRecovery
+}
+
+// BeginRecovery starts work on the existing thread. Activating a goal first
+// could let the native scheduler start a separate turn before our prompt.
+func (s *Supervisor) BeginRecovery(ctx context.Context, text, key string) (func(context.Context) error, error) {
+	s.goalOp.Lock()
+	defer s.goalOp.Unlock()
+	if ok, why := s.AtSafePoint(); !ok {
+		return nil, fmt.Errorf("recovery deferred: %s", why)
+	}
+	s.mu.Lock()
+	g := s.goal
+	pending := key != "" && key == s.pendingRecovery
+	eligible := g == nil && key == "" || g != nil && g.key() == key && (g.Status == GoalActive || (pending && g.Status == GoalPaused))
+	rev := s.goalRevision
+	s.mu.Unlock()
+	if !eligible || !continuation.IsPrompt(text) {
+		return nil, errGoalMoved
+	}
+	wait, err := s.BeginPrompt(ctx, text)
+	if err != nil {
+		return nil, err
+	}
+	if pending && g.Status == GoalPaused {
+		err = s.setGoal(ctx, map[string]any{"threadId": s.ThreadID(), "status": GoalActive}, "goal resumed after interrupted turn", func(cur *threadGoal) bool {
+			return s.pendingRecovery == key && s.goalRevision == rev && sameGoal(cur, g)
+		})
+		if err != nil {
+			s.emit(notice("error", "recovery turn accepted but goal was not reactivated: "+err.Error()))
+		}
+	}
+	s.mu.Lock()
+	s.pendingRecovery = ""
+	s.persistGoalIntentLocked()
+	s.mu.Unlock()
+	return wait, nil
 }
 
 // ── goal sessions: every user task is the thread goal ────────────────────────
@@ -354,7 +409,7 @@ func (s *Supervisor) observeUserTask(method string, params json.RawMessage) {
 		}
 	}
 	text := strings.TrimSpace(strings.Join(texts, "\n"))
-	if text == "" || continuation.IsPrompt(text) {
+	if text == "" || (s.cfg.ScheduledRecovery && continuation.IsPrompt(text)) {
 		return
 	}
 	s.mu.Lock()
@@ -364,6 +419,8 @@ func (s *Supervisor) observeUserTask(method string, params json.RawMessage) {
 	admit := s.threadID != "" && (wrap.ThreadID == "" || wrap.ThreadID == s.threadID) &&
 		s.curTurn != "" && (wrap.TurnID == "" || wrap.TurnID == s.curTurn) && !s.closed && !s.interrupted
 	if admit {
+		s.pendingRecovery = ""
+		s.persistGoalIntentLocked()
 		if s.goalTasks == nil {
 			s.goalTasks = map[string]string{}
 		}
@@ -614,6 +671,10 @@ const GoalClear = "clear"
 // any task admitted before it is dropped by that task's own guard. It never
 // starts a turn itself: Codex continues an activated goal on its own once idle.
 func (s *Supervisor) SetGoal(ctx context.Context, u GoalUpdate) error {
+	s.mu.Lock()
+	s.pendingRecovery = ""
+	s.persistGoalIntentLocked()
+	s.mu.Unlock()
 	if u.Status == GoalClear {
 		// Record the cancellation before queueing behind goalOp: an observer that
 		// holds it — waiting on its own read — must be invalidated by the user's

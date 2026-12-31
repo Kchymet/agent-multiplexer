@@ -297,9 +297,29 @@ terminal/editor tabs remain running. For Codex App Server sessions, both the
 supervised server and its attached agent UI are replaced using the saved thread.
 The shortcut is configurable as `keys.restart-agent`.
 
-[Automatic recovery](recovery.md) checks the pinned conversation and goal
-state before continuing interrupted work. It preserves deliberate waits
-and supports global, workgroup and session opt-outs.
+For optional staggered retries and recovery after interruptions, enable
+[interrupted work recovery](recovery.md). The following restart behavior
+applies by default.
+
+Restarts automatically continue work that was running. Claude Code and Codex
+PTY sessions receive a one-time continuation prompt when resuming an existing
+conversation with an explicit running hook state. Idle, waiting-for-input and
+unknown sessions reopen without submitting work. The creation prompt is not
+replayed, and a missing transcript never receives an interrupted-work prompt.
+Claude supplies this state through its hooks; Codex's App Server mode
+uses the native state described below. Legacy Codex PTY mode has no built-in
+running hook, so it reopens without automatic submission unless one is reported.
+Enable native Codex goal tracking with `amux config set codex.control app-server`,
+then restart the daemon to apply it.
+
+A Claude workgroup coordinator runs in goal mode through amux's hooks, and its
+goal file is the record a restart decides from: a goal that was `active`, or
+`waiting` on a background wake-up, is relaunched with a goal-aware continuation
+even when the coordinator was idle between turns, because the wake-up died with
+the runtime. Paused, complete, blocked, input-waiting and budget-limited goals
+are left to the user. `amux config set goal.auto_resume off` disables this
+(daemon restart required). See
+[goal mode](default-sessions.md#claude-coordinators-goal-mode-through-amuxs-hooks).
 
 For supervised Codex sessions, amux durably records whether the native goal
 was last observed active, so a previously active goal resumes as active after a

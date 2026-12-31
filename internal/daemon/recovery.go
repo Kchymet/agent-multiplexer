@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"amux/internal/access"
 	"amux/internal/agent"
 	"amux/internal/amuxcfg"
 	"amux/internal/codexapp"
@@ -20,6 +19,7 @@ import (
 	"amux/internal/core"
 	"amux/internal/envcompat"
 	"amux/internal/items"
+	"amux/internal/prwatch"
 	"amux/internal/runtimeevents"
 	"amux/internal/store"
 	hp "github.com/kchymet/agent-multiplexer/harnessproto"
@@ -28,9 +28,6 @@ import (
 // Import pre-upgrade running evidence before the old live journal rotates.
 // An idle or completed task must not be revived merely because it was hosted.
 func (d *Daemon) stageRestart(s store.Session, rec *restartRecord) {
-	if agent.NativeGoals(s) {
-		return
-	}
 	if !agent.GoalMode(s) && (rec == nil || rec.Runtime != agent.Canonical(s.Agent) || rec.Conversation != s.ClaudeID || (!rec.ResumeWork && (rec.Codex == nil || !rec.Codex.Continue))) {
 		return
 	}
@@ -80,6 +77,7 @@ func (d *Daemon) recordRecoveryStop(id string) error {
 // Session admission serializes mutations, including a concurrent manual stop.
 type recoveryRecord struct {
 	Identity                                string
+	LastResume                              string
 	Assignment, Progress, Last, Interrupted int64
 	Attempts                                int
 	Due                                     time.Time
@@ -88,7 +86,7 @@ type recoveryRecord struct {
 }
 
 type recoveryPolicy struct {
-	Enabled *bool    `json:"enabled"`
+	Enabled bool     `json:"enabled"`
 	Exclude []string `json:"exclude"`
 }
 
@@ -103,20 +101,23 @@ func newRecoveryScheduler() *recoveryScheduler {
 	if raw, ok := top["recovery"]; ok && err == nil {
 		err = json.Unmarshal(raw, &r.policy)
 	}
-	if err != nil {
-		off := false
-		r.policy.Enabled = &off
+	if err != nil || !r.policy.Enabled {
+		return nil
 	}
 	return r
 }
 
+func (d *Daemon) managedRecovery(s store.Session) bool {
+	return d.recovery != nil && (s.Role() == store.RoleCoordinator || s.Role() == store.RoleAgent)
+}
+
 func (d *Daemon) recoveryEnabled(s store.Session) bool {
-	if d.recovery == nil {
-		return true
+	if !d.managedRecovery(s) {
+		return false
 	}
 	p := d.recovery.policy
 	restore := envcompat.Getenv("AMUX_RESTORE")
-	return restore != "0" && restore != "false" && (p.Enabled == nil || *p.Enabled) &&
+	return restore != "0" && restore != "false" &&
 		!slices.Contains(p.Exclude, s.ID) && !slices.Contains(p.Exclude, s.RootID) &&
 		(!agent.GoalMode(s) || d.goalAutoResume)
 }
@@ -244,60 +245,20 @@ func (d *Daemon) recoveryLoop(ctx context.Context) {
 // cold recovery with its final safe-point check as well.
 const coldRecoveryAdmission = "\x00recovery-start"
 
-// Harness auto-review is authoritative. An approval left open afterwards
-// needs an explicit one-shot host grant for this exact runtime occurrence.
-// Never infer permission from command text, mode, or transcript content.
-func (d *Daemon) recoverPermission(ctx context.Context, id string) {
-	top, err := amuxcfg.Read()
-	if err != nil {
-		return
-	}
-	var policy struct {
-		Grants []struct {
-			Session    string `json:"session"`
-			Generation string `json:"runtime_generation"`
-			Request    string `json:"request_id"`
-		} `json:"allow_once"`
-	}
-	if json.Unmarshal(top["recovery"], &policy) != nil {
-		return
-	}
-	release := d.admitSession(id)
-	defer release()
-	for _, g := range policy.Grants {
-		if g.Session != id || g.Generation == "" || g.Request == "" {
-			continue
-		}
-
-		s, ok, err := lookupSession(id)
-		if err != nil || !ok || s.Archived || !d.recoveryEnabled(s) || d.selfUpdate.restart.Load() || ctx.Err() != nil {
-			return
-		}
-		// PTY observations cannot prove which selector owns the next key.
-		if !d.structuredControl(s) || d.codex == nil {
-			return
-		}
-		sup, ok := d.codex.Get(id)
-		if !ok || checkStructuredPermissionRequest(sup, g.Request) != nil {
-			continue
-		}
-		if res := d.acceptPermission(ctx, core.Action{ID: id, Fields: map[string]string{
-			core.SteerRequestID: g.Request, access.RuntimeGenerationField: g.Generation, core.SteerDecision: core.SteerAllow,
-		}}); res.OK {
-			journal(id, core.JournalInfo, "saved one-shot host authorization for pending permission")
-		}
-		return
-	}
-}
-
 func (d *Daemon) recoveryTick(ctx context.Context, id string, now time.Time) {
+	if d.recovery == nil {
+		return
+	}
 	// Do expensive history work before admission. A due action re-reads its
 	// evidence and all holds under the same gate as manual sends and updates.
 	c, why := d.recoveryCandidate(id, false)
-	if why == "permission in inbox" {
-		d.recoverPermission(ctx, id)
-	}
+
 	if why != "" || c.identity == "" {
+		if why == "" {
+			if r, err := readRecovery(id); err == nil && r.LastResume != "" {
+				why = r.LastResume
+			}
+		}
 		d.recovery.status.Store(id, why)
 		return
 	}
@@ -326,7 +287,7 @@ func (d *Daemon) recoveryTick(ctx context.Context, id string, now time.Time) {
 		return
 	}
 	if r.Identity != c.identity || e.assignment > r.Assignment || (!r.Stopped && e.progress > r.Progress) {
-		r = recoveryRecord{Identity: c.identity, Assignment: e.assignment, Progress: e.progress}
+		r = recoveryRecord{Identity: c.identity, Assignment: e.assignment, Progress: e.progress, LastResume: r.LastResume}
 	}
 	if r.Stopped {
 		d.recovery.status.Store(id, "recovery paused")
@@ -372,12 +333,23 @@ func (d *Daemon) recoveryTick(ctx context.Context, id string, now time.Time) {
 	d.noteSteer(id)
 	journal(id, core.JournalInfo, fmt.Sprintf("auto-resume attempt %d/3 (%s)", r.Attempts, r.Reason))
 	d.recovery.status.Store(id, fmt.Sprintf("resuming %d/3 · %s", r.Attempts, r.Reason))
-	if !d.resumeCandidate(ctx, c, continuation.Prompt(r.Reason)) {
+	switch d.resumeCandidate(ctx, c, continuation.Prompt(r.Reason)) {
+	case prwatch.Indeterminate:
+		d.recovery.status.Store(id, "resume unconfirmed")
+		journal(id, core.JournalError, "auto-resume delivery unconfirmed")
+	case prwatch.Deferred:
 		r.Sent = false
 		if err = r.save(id); err != nil {
 			return
 		}
 		journal(id, core.JournalError, "auto-resume deferred before delivery")
+	case prwatch.Delivered:
+		r.LastResume = fmt.Sprintf("last resume %s · %s · %d/3", now.Format("Jan 02 15:04"), r.Reason, r.Attempts)
+		if err := r.save(id); err != nil {
+			journal(id, core.JournalError, "could not save resume status")
+		}
+		d.recovery.status.Store(id, r.LastResume)
+		journal(id, core.JournalInfo, r.LastResume)
 	}
 }
 

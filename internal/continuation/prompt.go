@@ -5,15 +5,14 @@ package continuation
 import "strings"
 
 const (
-	Restart       = "session restart"
-	RestartPrompt = prefix + Restart + suffix
-	prefix        = "You were interrupted ("
-	suffix        = "). Re-read your goal and state, then continue from where you left off; don't redo finished work."
-	Crash         = "runtime exited during a turn"
-	Cancel        = "turn cancelled"
-	Paused        = "assistant paused"
-	Continue      = "assistant asked to continue"
-	Killed        = "SIGKILL"
+	Restart  = "session restart"
+	prefix   = "You were interrupted ("
+	suffix   = "). Re-read your goal and state, then continue from where you left off; don't redo finished work."
+	Crash    = "runtime exited during a turn"
+	Cancel   = "turn cancelled"
+	Paused   = "assistant paused"
+	Continue = "assistant asked to continue"
+	Killed   = "SIGKILL"
 )
 
 func Prompt(reason string) string {

@@ -3,6 +3,7 @@ package daemon
 import (
 	"errors"
 	"io/fs"
+	"log"
 
 	"amux/internal/agent"
 	"amux/internal/claudegoal"
@@ -69,10 +70,59 @@ type startIntent struct {
 	resumeGoal             bool
 }
 
-// restartIntent restores the conversation immediately. For workgroups the
+// restartIntent folds the host's restart evidence into one launch: the journal
+// record (running work, the Codex thread goal identity), then — for a Claude
+// goal coordinator — the goal file itself.
+//
+// The goal file (claudegoal.StatePath, in the coordinator's session directory)
+// is the goal's durable record: unlike the running hook state, which an exit
+// hook clears, and unlike the restart journal, which is a snapshot, it survives
+// an agent restart, a daemon restart and a crash, so a restart decides from it
+// directly. A goal that was active, or waiting on a background wake-up that died
+// with the runtime, is relaunched with its continuation and no user turn
+// (claudegoal.ContinueOnRestart); paused, complete, blocked, input-waiting and
+// budget-limited goals are left to the user. The switch is goal.auto_resume
+// (amuxcfg), captured when the daemon was built.
+//
+// Whatever the decision, a hook-goal coordinator's continuation is the
+// goal-aware one (claudegoal.RestartPrompt): the generic ResumeWorkPrompt would
+// reach its prompt hook as an ordinary user task and replace the goal with the
+// words "this session was restarted".
+func (d *Daemon) restartIntent(intent startIntent, spec *panespec.LaunchSpec) *codexapp.RestartWork {
+	if d.managedRecovery(spec.Session) {
+		return d.scheduledRestartIntent(intent, spec)
+	}
+	var work *codexapp.RestartWork
+	if intent.record != nil {
+		work = intent.record.apply(spec)
+	}
+	s := spec.Session
+	if s.Archived || !agent.HookGoals(s) {
+		return work
+	}
+	spec.ResumePrompt = claudegoal.RestartPrompt
+	if !intent.resumeGoal || !d.goalAutoResume {
+		return work
+	}
+	state, err := readHookGoal(s)
+	if err != nil {
+		log.Printf("amux: goal resume %s: %v", s.ID, err)
+		return work
+	}
+	if !claudegoal.ContinueOnRestart(state) {
+		return work
+	}
+	if !spec.ResumeWork {
+		journal(s.ID, core.JournalInfo, "resuming goal after restart: "+claudegoal.Summary(state))
+	}
+	spec.ResumeWork = true
+	return work
+}
+
+// scheduledRestartIntent restores the conversation immediately. For workgroups the
 // scheduler owns submission, including legacy journals. Codex keeps native
 // ownership of its matching goal, so never also send a task continuation.
-func (d *Daemon) restartIntent(intent startIntent, spec *panespec.LaunchSpec) *codexapp.RestartWork {
+func (d *Daemon) scheduledRestartIntent(intent startIntent, spec *panespec.LaunchSpec) *codexapp.RestartWork {
 	s := spec.Session
 	if s.Archived || !d.recoveryEnabled(s) {
 		return nil
@@ -85,9 +135,6 @@ func (d *Daemon) restartIntent(intent startIntent, spec *panespec.LaunchSpec) *c
 	var work *codexapp.RestartWork
 	if intent.record != nil {
 		work = intent.record.apply(spec)
-	}
-	if s.Role() != store.RoleAgent && s.Role() != store.RoleCoordinator {
-		return work
 	}
 	spec.ResumeWork = false
 	if intent.resumeGoal {

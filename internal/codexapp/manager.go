@@ -196,10 +196,10 @@ func (m *Manager) SetModel(sessionID, model string) {
 type LaunchOptions struct {
 	// Sandbox is selected by the protected launcher. Empty retains the default.
 	// This does not change approvals or their reviewer.
-	Sandbox          string
-	RestartWork      *RestartWork
-	SuppressRecovery bool
-	Goals            bool // goal session: observed user tasks become the native goal
+	Sandbox           string
+	RestartWork       *RestartWork
+	ScheduledRecovery bool
+	Goals             bool // goal session: observed user tasks become the native goal
 }
 
 // Ensure returns the supervisor for a session, starting one if none is live. It
@@ -299,7 +299,7 @@ func (m *Manager) Ensure(ctx context.Context, sessionID, dir string, env, wrappe
 		cfg.Sandbox = launch[0].Sandbox
 		cfg.RestartWork = launch[0].RestartWork
 		cfg.Goals = launch[0].Goals
-		cfg.SuppressRecovery = launch[0].SuppressRecovery
+		cfg.ScheduledRecovery = launch[0].ScheduledRecovery
 	}
 
 	sup := New(cfg)

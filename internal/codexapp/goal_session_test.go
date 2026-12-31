@@ -22,13 +22,13 @@ func goalSession(t *testing.T, goals bool) (*Supervisor, *fakeServer) {
 // goalSessionWith seeds a goal the thread already has BEFORE the handshake, the
 // way a live session learns one: the resume read observes it, so the session's
 // view and the server agree from the first turn.
-func goalSessionWith(t *testing.T, goals bool, initial *threadGoal) (*Supervisor, *fakeServer) {
+func goalSessionWith(t *testing.T, goals bool, initial *threadGoal, recovery ...bool) (*Supervisor, *fakeServer) {
 	t.Helper()
 	client, server := newMemPair()
 	fs := &fakeServer{t: t, conn: server, respByID: map[string]chan incoming{}, goal: initial}
 	go fs.loop()
 	t.Cleanup(fs.close)
-	s := New(Config{SessionID: "coordinator", Goals: goals})
+	s := New(Config{SessionID: "coordinator", Goals: goals, ScheduledRecovery: len(recovery) > 0 && recovery[0]})
 	t.Cleanup(func() { _ = s.Close() })
 	attach(t, s, client)
 	return s, fs
@@ -90,7 +90,7 @@ func settle() { time.Sleep(150 * time.Millisecond) }
 
 func TestRecoveryDoesNotReplaceCodexGoal(t *testing.T) {
 	original := &threadGoal{ThreadID: "thr-1", Status: GoalActive, Objective: "keep me", CreatedAt: 8, TokensUsed: 125}
-	s, fs := goalSessionWith(t, true, original)
+	s, fs := goalSessionWith(t, true, original, true)
 	peerTurn(s, "resume")
 	userMessage(s, "resume", "host", continuation.Prompt(continuation.Cancel))
 	settle()

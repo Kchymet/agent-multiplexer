@@ -76,8 +76,13 @@ func captureLaunch(d *Daemon, kind string, got *[]launchIntent) {
 	}
 }
 
-// Restart, journal restore and manual start all leave continuation to
-// the scheduler. A running hook cannot override an intentional goal hold.
+// Every way a Claude coordinator's runtime comes back — an agent restart, the
+// daemon's own restore after its restart, `amux do start` — relaunches an
+// active or waiting goal with its continuation and no user turn, whatever the
+// hook state was (an idle coordinator waiting on a background wake-up reads
+// ready, and its wake-up died with the runtime). Paused, complete, blocked,
+// input-waiting and budget-limited goals are left to the user: the launch then
+// follows the running-work rule alone.
 func TestRestartResumesEligibleClaudeGoals(t *testing.T) {
 	type goalCase struct {
 		name  string
@@ -86,7 +91,7 @@ func TestRestartResumesEligibleClaudeGoals(t *testing.T) {
 	}
 	cases := []goalCase{
 		{"active", claudegoal.State{Objective: "ship it", Status: claudegoal.StatusActive, Continuations: 4}, true},
-		{"waiting", claudegoal.State{Objective: "ship it", Status: claudegoal.StatusWaiting, Note: "CI"}, false},
+		{"waiting", claudegoal.State{Objective: "ship it", Status: claudegoal.StatusWaiting, Note: "CI"}, true},
 		{"paused", claudegoal.State{Objective: "ship it", Status: claudegoal.StatusPaused}, false},
 		{"input", claudegoal.State{Objective: "ship it", Status: claudegoal.StatusInput, Note: "which region?"}, false},
 		{"blocked", claudegoal.State{Objective: "ship it", Status: claudegoal.StatusBlocked}, false},
@@ -108,14 +113,7 @@ func TestRestartResumesEligibleClaudeGoals(t *testing.T) {
 				if err := core.WriteSessionHookState("wg1", convID("wg1"), hook, ""); err != nil {
 					t.Fatal(err)
 				}
-				d.sessions = []core.Session{{ID: sess.ID}}
-				path, _ := agent.HarnessFor(sess.Agent).RuntimeTranscriptPath(sess)
-				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(assignmentLine), 0600); err != nil {
-					t.Fatal(err)
-				}
+				wantResume := tc.want || hook == core.StateRunning
 				var launches []launchIntent
 				captureLaunch(d, "claude", &launches)
 
@@ -142,13 +140,19 @@ func TestRestartResumesEligibleClaudeGoals(t *testing.T) {
 					t.Fatalf("launches=%d", len(launches))
 				}
 				for i, l := range launches {
-					if l.resumeWork || l.resumePrompt != "" {
-						t.Fatalf("launch %d bypassed recovery", i)
+					// The restart and the journal restore both saw the hook state;
+					// a plain start has no journal, so only the goal file can ask
+					// for a continuation.
+					want := wantResume
+					if i == 2 {
+						want = tc.want
 					}
-				}
-				r, err := readRecovery(sess.ID)
-				if err != nil || (r.Identity != "") != tc.want {
-					t.Fatalf("recovery intent %+v, want %v, err %v", r, tc.want, err)
+					if l.resumeWork != want {
+						t.Errorf("launch %d: resumeWork=%v want %v", i, l.resumeWork, want)
+					}
+					if l.resumePrompt != claudegoal.RestartPrompt {
+						t.Errorf("launch %d: a goal coordinator got the generic continuation %q", i, l.resumePrompt)
+					}
 				}
 				// The decision reads the file; it never moves it (the prompt hook
 				// does, when the continuation is actually submitted).
@@ -160,7 +164,9 @@ func TestRestartResumesEligibleClaudeGoals(t *testing.T) {
 	}
 }
 
-// Opting out overrides even a running-work journal.
+// goal.auto_resume off keeps the running-work rule only. The continuation a
+// goal coordinator is given is still the goal-aware one, so a restart mid-turn
+// can never be recorded as the coordinator's new task.
 func TestGoalAutoResumeSwitchOff(t *testing.T) {
 	d, e := steerDaemon(t)
 	d.goalAutoResume = false
@@ -176,7 +182,7 @@ func TestGoalAutoResumeSwitchOff(t *testing.T) {
 		if r := d.handle(context.Background(), core.Action{Action: core.ActionRestart, ID: "wg1"}); !r.OK {
 			t.Fatal(r.Error)
 		}
-		if len(launches) != 1 || launches[0].resumeWork || d.recoveryEnabled(sess) {
+		if len(launches) != 1 || launches[0].resumeWork != (hook == core.StateRunning) || launches[0].resumePrompt != claudegoal.RestartPrompt {
 			t.Fatalf("%s: %+v", hook, launches)
 		}
 	}

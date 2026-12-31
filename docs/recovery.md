@@ -30,8 +30,9 @@ existing budget. Codex retains the existing objective and usage.
 
 ## Controls
 
-Recovery defaults on. In the host's `config.json`, set `recovery.enabled` to
-false to turn it off globally. Use session IDs in `exclude`. A coordinator ID
+Recovery defaults **off**. Missing configuration or `enabled: false` keeps the
+existing [restart behavior](sandbox-config.md), including native Codex goal
+restore. To opt in, set `recovery.enabled` to true in the host’s `config.json`. Use session IDs in `exclude`. A coordinator ID
 also excludes every member, including later additions. Restart the daemon to
 apply these settings.
 
@@ -49,14 +50,9 @@ apply these settings.
 An already-active native goal remains under its harness's control. These
 settings do not pause an active turn.
 
-Harness approval policy still applies. Remaining requests stay in the inbox.
-For a structured Codex approval a host policy can explicitly authorize one
-open request by adding an object with `session`, `runtime_generation` and
-`request_id` to `recovery.allow_once` in the same file. Read those exact
-values from the current inbox request. The worker rereads grants on pending
-permissions and saves a single allow through inbox delivery. A stale generation
-cannot authorize a replacement runtime. Remove spent grants. PTY selectors
-require a person. The worker never grants session-wide approval.
+Claude and Codex continue to apply the existing session policy. Recovery
+never sends permission answers. Any request left open after harness review
+stays in the inbox for a human decision.
 
 ## Observing recovery
 
