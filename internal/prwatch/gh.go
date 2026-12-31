@@ -38,10 +38,15 @@ func ExecRunner(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 // prFields is the gh --json field list: everything the PR summary needs.
-const prFields = "number,url,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup,reviewDecision,headRefName,latestReviews,title,baseRefName,updatedAt,mergedAt,closedAt,reviewRequests,createdAt,headRefOid"
+const prFields = "number,url,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup,reviewDecision,headRefName,latestReviews,title,baseRefName,updatedAt,mergedAt,closedAt,reviewRequests,createdAt,headRefOid,mergeCommit"
 
-// ghPR is gh's JSON for one PR (the prFields subset).
+// Revision stays local to the observer and never enters the wire summary.
+type Revision struct{ Head, Merge string }
+
 type ghPR struct {
+	MergeCommit struct {
+		OID string `json:"oid"`
+	} `json:"mergeCommit"`
 	Head             string `json:"headRefOid"`
 	Number           int    `json:"number"`
 	URL              string `json:"url"`
@@ -179,7 +184,7 @@ func ghTime(s string) string {
 // listOpen lists a repo's open PRs whose head branch starts with prefix: one
 // gh call (a search on the head-branch qualifier) for every member branch in
 // the repo that shares the prefix.
-func listOpen(ctx context.Context, run Runner, repo, prefix string, heads map[string]string) ([]harnessproto.SessionPR, error) {
+func listOpen(ctx context.Context, run Runner, repo, prefix string, heads map[string]Revision) ([]harnessproto.SessionPR, error) {
 	out, err := run(ctx, "pr", "list", "--repo", repo, "--state", "open", "--limit", "200",
 		"--search", "head:"+prefix, "--json", prFields)
 	if err != nil {
@@ -192,7 +197,7 @@ func listOpen(ctx context.Context, run Runner, repo, prefix string, heads map[st
 	prs := make([]harnessproto.SessionPR, 0, len(raw))
 	for _, g := range raw {
 		pr := summarize(repo, g)
-		heads[prKey(pr)] = g.Head
+		heads[prKey(pr)] = Revision{g.Head, g.MergeCommit.OID}
 		prs = append(prs, pr)
 	}
 	return prs, nil
@@ -200,7 +205,7 @@ func listOpen(ctx context.Context, run Runner, repo, prefix string, heads map[st
 
 // listHead lists a repo's open PRs from exactly one head branch (a member
 // branch with no "/" prefix to search on).
-func listHead(ctx context.Context, run Runner, repo, branch string, heads map[string]string) ([]harnessproto.SessionPR, error) {
+func listHead(ctx context.Context, run Runner, repo, branch string, heads map[string]Revision) ([]harnessproto.SessionPR, error) {
 	out, err := run(ctx, "pr", "list", "--repo", repo, "--state", "open", "--limit", "20",
 		"--head", branch, "--json", prFields)
 	if err != nil {
@@ -213,7 +218,7 @@ func listHead(ctx context.Context, run Runner, repo, branch string, heads map[st
 	prs := make([]harnessproto.SessionPR, 0, len(raw))
 	for _, g := range raw {
 		pr := summarize(repo, g)
-		heads[prKey(pr)] = g.Head
+		heads[prKey(pr)] = Revision{g.Head, g.MergeCommit.OID}
 		prs = append(prs, pr)
 	}
 	return prs, nil
@@ -221,7 +226,7 @@ func listHead(ctx context.Context, run Runner, repo, branch string, heads map[st
 
 // view reads one PR (used only for a tracked open PR that left the open list,
 // to learn whether it merged or closed).
-func view(ctx context.Context, run Runner, repo string, number int, heads map[string]string) (harnessproto.SessionPR, error) {
+func view(ctx context.Context, run Runner, repo string, number int, heads map[string]Revision) (harnessproto.SessionPR, error) {
 	out, err := run(ctx, "pr", "view", fmt.Sprint(number), "--repo", repo, "--json", prFields)
 	if err != nil {
 		return harnessproto.SessionPR{}, err
@@ -231,7 +236,7 @@ func view(ctx context.Context, run Runner, repo string, number int, heads map[st
 		return harnessproto.SessionPR{}, fmt.Errorf("gh pr view %s#%d: %w", repo, number, err)
 	}
 	pr := summarize(repo, g)
-	heads[prKey(pr)] = g.Head
+	heads[prKey(pr)] = Revision{g.Head, g.MergeCommit.OID}
 	return pr, nil
 }
 

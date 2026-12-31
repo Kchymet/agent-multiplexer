@@ -88,6 +88,12 @@ func TestMetricsWatcherLocalOnly(t *testing.T) {
 	d.metricInventory.Store(&map[string]store.MetricSession{"a": {Session: store.Session{ID: "a", RootID: "g"}}})
 	src := prwatch.NewSource(prwatch.SourceConfig{Observe: d.observePR, Now: func() time.Time { return time.UnixMilli(2e12) }, Run: func(context.Context, ...string) ([]byte, error) {
 		calls++
+		if calls == 2 {
+			return []byte("[]"), nil
+		}
+		if calls == 3 {
+			return []byte(`{"number":17,"state":"MERGED","headRefName":"amux/g/a","mergedAt":"2026-01-02T00:00:00Z","headRefOid":"private-head","mergeCommit":{"oid":"private-merge"}}`), nil
+		}
 		return []byte(`[{"number":17,"state":"OPEN","headRefName":"amux/g/a","title":"SECRET","headRefOid":"private-head","createdAt":"2026-01-01T00:00:00Z"}]`), nil
 	}})
 	scope := enrich.Scope{Sessions: []enrich.ScopeSession{{ID: "a", Workgroup: "g", Branch: "amux/g/a", Repos: []string{"private/repo"}}}}
@@ -108,4 +114,19 @@ func TestMetricsWatcherLocalOnly(t *testing.T) {
 	if report.Domain.Opened != 1 || strings.Contains(string(data), "private") || strings.Contains(string(data), "SECRET") {
 		t.Fatalf("%s", data)
 	}
+
+	obs, err = src.Poll(context.Background(), scope, obs.Sessions)
+	if err != nil || calls != 3 || len(d.metrics) != 1 {
+		t.Fatal(err, calls, len(d.metrics))
+	}
+	data, _ = json.Marshal(obs)
+	if strings.Contains(string(data), "private-merge") {
+		t.Fatal("merge leaked into enrichment")
+	}
+	for _, f := range (<-d.metrics).facts {
+		if f.Kind == w.MergedRevision && f.Entity == w.PRRevision("private/repo", 17, "private-head") && f.Value == w.CommitID("private/repo", "private-merge") {
+			return
+		}
+	}
+	t.Fatal("missing merged revision")
 }

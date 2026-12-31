@@ -52,6 +52,7 @@ const (
 	PRSeen
 	Push
 	CostUSDMicros
+	MergedRevision
 )
 
 type Definition struct {
@@ -67,7 +68,7 @@ func (k Kind) Definition() Definition {
 		return Definition{Project, "tokens"}
 	case CostUSDMicros:
 		return Definition{Project, "microUSD"}
-	case Push, Goal, GoalComplete, RecoveryEnabled, PRSeen, Opened, Merged, Abandoned, Fail, Pass, Head, Raised, Ask, Accepted, Withdrawn, Interrupted, Attempt, Resumed, Exhausted, Stall:
+	case MergedRevision, Push, Goal, GoalComplete, RecoveryEnabled, PRSeen, Opened, Merged, Abandoned, Fail, Pass, Head, Raised, Ask, Accepted, Withdrawn, Interrupted, Attempt, Resumed, Exhausted, Stall:
 		return Definition{Project, "event"}
 	}
 	return Definition{}

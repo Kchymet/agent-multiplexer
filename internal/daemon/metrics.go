@@ -8,6 +8,7 @@ import (
 	"amux/internal/agent"
 	"amux/internal/core"
 	"amux/internal/enrich"
+	"amux/internal/prwatch"
 	"amux/internal/queue"
 	"amux/internal/store"
 	w "amux/internal/workload"
@@ -75,8 +76,14 @@ func (d *Daemon) metricRecovery(id string, r recoveryRecord, event string, now t
 	d.measure(id, "", f)
 }
 
-func (d *Daemon) observePR(m enrich.ScopeSession, p hp.SessionPR, head string, t time.Time) {
-	d.enqueueMetrics(m.ID, m.Workgroup, metricEvent{facts: prFacts(p, head, t.UnixMilli()), push: pushScope(p, t.UnixMilli())})
+func (d *Daemon) observePR(m enrich.ScopeSession, p hp.SessionPR, rev prwatch.Revision, t time.Time) {
+	fs := prFacts(p, rev.Head, t.UnixMilli())
+	for _, f := range fs {
+		if f.Kind == w.Merged && rev.Head != "" && rev.Merge != "" {
+			fs = append(fs, w.Fact{Kind: w.MergedRevision, At: f.At, Entity: w.PRRevision(p.Repo, p.Number, rev.Head), Value: w.CommitID(p.Repo, rev.Merge)})
+		}
+	}
+	d.enqueueMetrics(m.ID, m.Workgroup, metricEvent{facts: fs, push: pushScope(p, t.UnixMilli())})
 }
 
 func prFacts(p hp.SessionPR, head string, at int64) []w.Fact {
