@@ -36,8 +36,9 @@ const (
 
 // questionForm is an open question form.
 type questionForm struct {
-	entry queue.Entry
-	tab   int // question index; len(questions) is the review tab
+	scroll int
+	entry  queue.Entry
+	tab    int // question index; len(questions) is the review tab
 	// Per question: cursor row (options, then Other), selections, free text,
 	// and note.
 	cursor   []int
@@ -84,7 +85,7 @@ func rows(q harnessproto.FormQuestion) int {
 // and no note to give, as in Claude's own dialog.
 func (f *questionForm) oneTap() bool {
 	qs := f.form().Questions
-	return len(qs) == 1 && !qs[0].MultiSelect && len(qs[0].Options) > 0 && !qs[0].Notes
+	return f.entry.Kind != queue.KindDecision && len(qs) == 1 && !qs[0].MultiSelect && len(qs[0].Options) > 0 && !qs[0].Notes
 }
 
 // answer builds the FormAnswer from the form's state.
@@ -155,6 +156,16 @@ func (m *model) sendForm(a harnessproto.FormAnswer) tea.Cmd {
 		return nil
 	}
 	m.qf = nil
+	if f.entry.Kind == queue.KindDecision {
+		ans := a.Answers[0]
+		var text string
+		if ans.Other != nil {
+			text = *ans.Other
+		} else {
+			text = f.entry.Decision.Options[ans.Selected[0]].Label
+		}
+		return m.queueAnswer(f.entry, map[string]string{core.QueueTextField: text})
+	}
 	return m.queueAnswer(f.entry, map[string]string{core.QueueFormField: string(b)})
 }
 
@@ -162,6 +173,18 @@ func (m *model) sendForm(a harnessproto.FormAnswer) tea.Cmd {
 func (m *model) handleQuestionFormKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	f := m.qf
 	key := k.String()
+	if f.entry.Kind == queue.KindDecision {
+		switch key {
+		case "pgdown":
+			f.scroll += max(1, m.paneRows()-2)
+			return m, nil
+		case "pgup":
+			f.scroll = max(0, f.scroll-max(1, m.paneRows()-2))
+			return m, nil
+		case "enter", "tab", "right", "left", "esc", "o", " ", "1", "2", "3", "4", "5", "6", "7", "8", "9":
+			f.scroll = 0
+		}
+	}
 	if f.edit != editNone {
 		switch key {
 		case "esc":
@@ -172,6 +195,9 @@ func (m *model) handleQuestionFormKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				f.other[f.tab], f.hasOther[f.tab] = f.buf, strings.TrimSpace(f.buf) != ""
 				if q, ok := f.question(); ok && !q.MultiSelect && f.hasOther[f.tab] {
 					f.selected[f.tab] = map[int]bool{}
+					if f.entry.Kind == queue.KindDecision {
+						f.tab++
+					}
 				}
 			case editNote:
 				f.note[f.tab] = f.buf
@@ -272,7 +298,9 @@ func (m *model) questionFormLines(w, h int) []string {
 	who := firstNonEmptyText(e.SessionTitle, e.Session)
 	dim := dimFn
 	out := hang(keyStyle.Render("Answer")+dim(" · "), flat(who)+" · "+e.ID, w, dim, true)
-	out = append(out, hang("  ", formDeliveryWords(form), w, dim, true)...)
+	if e.Kind != queue.KindDecision {
+		out = append(out, hang("  ", formDeliveryWords(form), w, dim, true)...)
+	}
 	if form.Claim != nil {
 		out = append(out, hang("  ", "being answered by "+form.Claim.By, w, attnFn, true)...)
 	}
@@ -319,6 +347,16 @@ func (m *model) questionFormLines(w, h int) []string {
 			text = strings.Repeat("•", utf8.RuneCountInString(text))
 		}
 		out = append(out, hang("  "+keyStyle.Render(label+": "), text+"▏", w, nil, false)...)
+	}
+	if e.Kind == queue.KindDecision {
+		if f.edit != editNone {
+			out = out[max(0, len(out)-max(1, h-1)):]
+		}
+		for _, line := range decisionContext(e) {
+			out = append(out, hang("  ", line, w, dim, true)...)
+		}
+		f.scroll = min(f.scroll, max(0, len(out)-max(1, h-1)))
+		out = out[f.scroll:]
 	}
 	return fitFrame(out, w, h, m.questionFormHints(w))
 }
@@ -434,6 +472,13 @@ func (m *model) questionFormHints(w int) string {
 	switch {
 	case f.edit != editNone:
 		hs = []string{k("Enter", "done"), k("Esc", "cancel")}
+	case f.entry.Kind == queue.KindDecision:
+		if f.tab == 0 {
+			hs = []string{k("Enter", "review"), k("o", "write answer"), k("↑/↓", "choose")}
+		} else {
+			hs = []string{k("Enter", "submit"), k("←", "edit")}
+		}
+		hs = append(hs, k("PgUp/Dn", "scroll"), k("Esc", "back"))
 	case form.Delivery == harnessproto.DeliveryPane:
 		hs = []string{k("Esc", "close")}
 	default:
@@ -530,4 +575,44 @@ func (m *model) releaseFocusedQuestion() tea.Cmd {
 		return nil
 	}
 	return tea.Batch(append(cmds, m.refreshQueue())...)
+}
+
+// Decisions use the question editor locally. Their durable answer remains
+// plain text, so it follows the same delivery path as a legacy decision.
+func (m *model) openDecision(e queue.Entry) {
+	d := e.Decision
+	q := harnessproto.FormQuestion{ID: "decision", Question: d.Question, Other: true}
+	recommended := -1
+	for i, opt := range d.Options {
+		label := opt.Label
+		if label == d.Recommend {
+			recommended = i
+			label += " (recommended)"
+		}
+		q.Options = append(q.Options, harnessproto.FormOption{Label: label, Description: opt.Description})
+	}
+	e.Form = &harnessproto.Form{Version: harnessproto.FormVersion, Questions: []harnessproto.FormQuestion{q}}
+	m.openQuestionForm(e)
+	if recommended >= 0 {
+		m.qf.cursor[0] = recommended
+		m.qf.selected[0][recommended] = true
+	}
+	if len(q.Options) == 0 {
+		m.qf.edit = editOther
+	}
+}
+
+func decisionContext(e queue.Entry) []string {
+	var lines []string
+	for _, pr := range e.PRs {
+		lines = append(lines, "PR "+queue.ReviewPR(pr))
+	}
+	lines = append(lines, e.Links...)
+	if e.Body != "" {
+		lines = append(lines, e.Body)
+	}
+	if e.Suggest != "" {
+		lines = append(lines, "Suggested: "+e.Suggest)
+	}
+	return lines
 }

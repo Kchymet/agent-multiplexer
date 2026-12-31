@@ -89,6 +89,54 @@ links merged, `raised` incremented, the current recipient re-notified —
 instead of creating a duplicate. A closed item no longer absorbs raises. One
 session may hold at most 100 active items.
 
+## Asking for a decision
+
+Structured decisions are **off by default**. Without the opt-in, a title
+is sufficient for a decision. The dashboard keeps the existing text reply,
+and `inbox show` only displays the item. To enable the feature on the host, run
+
+```sh
+amux config set questions.actionable_decisions on
+amux config get questions.actionable_decisions
+```
+
+The daemon reads this setting on each decision raise and queue read.
+Relaunch agents to refresh their generated CLAUDE.md or AGENTS.md guidance.
+Host CLI help follows the saved setting. Sandboxed agents need no access
+to the host configuration. The daemon enforces validation for every caller.
+
+Use `amux config unset questions.actionable_decisions` or set it to `off`
+to restore the original workflow. Missing or unreadable settings default
+to off. Stored questions and choices stay readable. Text replies, revision
+checks and saved asynchronous deliveries continue through a setting change.
+The host rejects new structured raises while disabled.
+
+Give the maintainer a question they can answer, a consequence for each
+choice, a recommendation and links to the material to review.
+
+```sh
+amux agent raise --kind decision_needed --title "Site copy" \
+  --question "Should I publish the draft this afternoon?" \
+  --option "Publish: deploy the reviewed copy today" \
+  --option "Revise: keep the draft private and wait for edits" \
+  --recommend Revise --pr example/site#42
+```
+
+With the switch on, a new decision requires `--question` (500 characters) and at least one
+`--option` or explicit `--free-text` for an open question. Use up to nine
+unique labels (100 characters each). The first colon separates the label
+from its optional description (300 characters). `--recommend` must match a
+label. A written answer is always allowed. Escalation preserves these fields.
+Raising again replaces the question and options and invalidates older forms.
+
+In the dashboard, click a decision or press Enter or r. Pick a choice or
+use o to write an answer, then submit on Review. In a terminal, run
+`amux inbox show <id>` or `amux inbox answer <id>` with the item or decision
+entry ID. Enter a number, accept the marked default or type a response.
+Ctrl-D cancels. JSON and redirected show output never prompt. Scripts can
+pass answer text directly. Existing decisions without a question still
+accept text using the title as the prompt.
+
 ## Commands
 
 All act as the caller; identity comes only from the fixed session context.

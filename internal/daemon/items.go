@@ -65,7 +65,7 @@ func validateItemAction(req access.Request) error {
 	switch req.Verb {
 	case core.ActionRaiseItem:
 		if err := validateFields(req.Fields, core.ItemKindField, core.ItemTitleField, core.ItemDetailField,
-			core.ItemPRsField, core.ItemLinksField, core.ItemSuggestField); err != nil {
+			core.ItemPRsField, core.ItemLinksField, core.ItemSuggestField, core.ItemDecisionField); err != nil {
 			return err
 		}
 		return requireField(req.Fields, core.ItemTitleField)
@@ -201,13 +201,20 @@ func (d *Daemon) runItemOperation(ctx context.Context, a core.Action) itemOutcom
 	)
 	switch a.Action {
 	case core.ActionRaiseItem:
+		var decision *items.Decision
+		if raw, ok := a.Fields[core.ItemDecisionField]; ok {
+			if err := json.Unmarshal([]byte(raw), &decision); err != nil || decision == nil {
+				return itemOutcome{code: "item_invalid", message: "invalid decision payload", invalid: true}
+			}
+		}
 		it, _, err = svc.Raise(ctx, a.ID, items.Raise{
-			Kind:    a.Fields[core.ItemKindField],
-			Title:   a.Fields[core.ItemTitleField],
-			Detail:  a.Fields[core.ItemDetailField],
-			PRs:     splitItemList(a.Fields[core.ItemPRsField], ","),
-			Links:   splitItemList(a.Fields[core.ItemLinksField], "\n"),
-			Suggest: a.Fields[core.ItemSuggestField],
+			Decision: decision,
+			Kind:     a.Fields[core.ItemKindField],
+			Title:    a.Fields[core.ItemTitleField],
+			Detail:   a.Fields[core.ItemDetailField],
+			PRs:      splitItemList(a.Fields[core.ItemPRsField], ","),
+			Links:    splitItemList(a.Fields[core.ItemLinksField], "\n"),
+			Suggest:  a.Fields[core.ItemSuggestField],
 		})
 	case core.ActionItemState:
 		it, err = svc.Transition(ctx, a.ID, a.Fields[core.ItemIDField], a.Fields[core.ItemStateField], a.Fields[core.ItemNoteField])

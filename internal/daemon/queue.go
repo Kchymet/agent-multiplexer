@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"amux/internal/agent"
+	"amux/internal/amuxcfg"
 	"amux/internal/claudegoal"
 	"amux/internal/codexapp"
 	"amux/internal/core"
@@ -496,7 +497,7 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []q
 			continue
 		}
 		entries = append(entries, queue.Entry{
-			ID: decisionID(it), Kind: queue.KindDecision,
+			Decision: it.Decision, ID: queue.DecisionID(it), Kind: queue.KindDecision,
 			Session: it.Source, Workgroup: it.Workgroup, Item: it.ID,
 			Title: it.Title, Body: boundRunes(it.Detail, maxQueueBodyRunes), Suggest: it.Suggest,
 			PRs: it.PRs, Links: it.Links, Created: it.Created,
@@ -595,7 +596,8 @@ func (d *Daemon) queueOverview(fields map[string]string) queue.Overview {
 	d.queue.prune(live)
 	queue.Sort(out)
 	ov := queue.Overview{
-		Entries: out, Counts: queue.Count(out), Inbox: queue.CountInbox(inbox), Items: inbox,
+		ActionableDecisions: amuxcfg.ResolveActionableDecisions(),
+		Entries:             out, Counts: queue.Count(out), Inbox: queue.CountInbox(inbox), Items: inbox,
 		Summary: queue.Summarize(rows, out), Errors: errs,
 	}
 	if all {

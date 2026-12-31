@@ -108,14 +108,15 @@ type QueueQuestion struct {
 // QueueEntry is one pending question for the user. Text fields come from
 // agents and repositories: clients render them as plain text.
 type QueueEntry struct {
-	ID           string `json:"id"`
-	Kind         string `json:"kind"`  // question | permission | goal_input | decision_needed
-	State        string `json:"state"` // always "open"
-	SessionID    string `json:"session_id"`
-	SessionTitle string `json:"session_title,omitempty"`
-	Workgroup    string `json:"workgroup,omitempty"`
-	Title        string `json:"title"`
-	Body         string `json:"body,omitempty"`
+	Decision     *items.Decision `json:"decision,omitempty"`
+	ID           string          `json:"id"`
+	Kind         string          `json:"kind"`  // question | permission | goal_input | decision_needed
+	State        string          `json:"state"` // always "open"
+	SessionID    string          `json:"session_id"`
+	SessionTitle string          `json:"session_title,omitempty"`
+	Workgroup    string          `json:"workgroup,omitempty"`
+	Title        string          `json:"title"`
+	Body         string          `json:"body,omitempty"`
 	// CreatedAt is Unix milliseconds, when known.
 	CreatedAt int64 `json:"created_at,omitempty"`
 	// Questions: kind question.
@@ -142,19 +143,20 @@ type QueueEntry struct {
 // no history, recipients or notification bookkeeping. Timestamps are Unix
 // milliseconds. PRs are "owner/repo#n" or "repo#n" strings; links are URLs.
 type InboxItem struct {
-	ID              string   `json:"id"`
-	Kind            string   `json:"kind"` // follow_up | outstanding | decision_needed | risk | fyi
-	Title           string   `json:"title"`
-	Detail          string   `json:"detail,omitempty"`
-	PRs             []string `json:"prs,omitempty"`
-	Links           []string `json:"links,omitempty"`
-	SuggestedAction string   `json:"suggested_action,omitempty"`
-	State           string   `json:"state"` // open | acknowledged
-	Source          string   `json:"source"`
-	Workgroup       string   `json:"workgroup,omitempty"`
-	Raised          int      `json:"raised,omitempty"`
-	Created         int64    `json:"created"`
-	Updated         int64    `json:"updated"`
+	Decision        *items.Decision `json:"decision,omitempty"`
+	ID              string          `json:"id"`
+	Kind            string          `json:"kind"` // follow_up | outstanding | decision_needed | risk | fyi
+	Title           string          `json:"title"`
+	Detail          string          `json:"detail,omitempty"`
+	PRs             []string        `json:"prs,omitempty"`
+	Links           []string        `json:"links,omitempty"`
+	SuggestedAction string          `json:"suggested_action,omitempty"`
+	State           string          `json:"state"` // open | acknowledged
+	Source          string          `json:"source"`
+	Workgroup       string          `json:"workgroup,omitempty"`
+	Raised          int             `json:"raised,omitempty"`
+	Created         int64           `json:"created"`
+	Updated         int64           `json:"updated"`
 }
 
 // QueueResponse is GET /direct/v1/queue: the entries and the active global
@@ -400,7 +402,7 @@ func sourceVisible(g Grant, src, wg string, byID map[string]core.Session) bool {
 
 func projectEntry(e queue.Entry) QueueEntry {
 	out := QueueEntry{
-		ID: e.ID, Kind: e.Kind, State: EntryStateOpen, SessionID: e.Session, SessionTitle: e.SessionTitle,
+		Decision: e.Decision, ID: e.ID, Kind: e.Kind, State: EntryStateOpen, SessionID: e.Session, SessionTitle: e.SessionTitle,
 		Workgroup: e.Workgroup, Title: e.Title, Body: e.Body, CreatedAt: e.Created,
 		Tool: e.Tool, Action: e.Action, RequestID: e.RequestID, RuntimeGeneration: e.RuntimeGeneration,
 		ItemID: e.Item, SuggestedAction: e.Suggest, PRs: e.PRs, Links: e.Links, Form: e.Form,
@@ -417,7 +419,7 @@ func projectEntry(e queue.Entry) QueueEntry {
 
 func projectItem(it items.Item) InboxItem {
 	return InboxItem{
-		ID: it.ID, Kind: it.Kind, Title: it.Title, Detail: it.Detail, PRs: it.PRs, Links: it.Links,
+		Decision: it.Decision, ID: it.ID, Kind: it.Kind, Title: it.Title, Detail: it.Detail, PRs: it.PRs, Links: it.Links,
 		SuggestedAction: it.Suggest, State: it.State, Source: it.Source, Workgroup: it.Workgroup,
 		Raised: it.Raised, Created: it.Created, Updated: it.Updated,
 	}
@@ -466,12 +468,18 @@ func (s *Server) readQueue(ctx context.Context, l *Lease) (queueView, error) {
 		if e.Dismissed || !sourceVisible(l.Grant, e.Session, e.Workgroup, v.byID) {
 			continue
 		}
+		if !ov.ActionableDecisions {
+			e.Decision = nil
+		}
 		v.raw = append(v.raw, e)
 		v.entries = append(v.entries, projectEntry(e))
 	}
 	for _, it := range inbox {
 		if it.Recipient != items.GlobalInbox() || !items.Active(it.State) || !sourceVisible(l.Grant, it.Source, it.Workgroup, v.byID) {
 			continue
+		}
+		if !ov.ActionableDecisions {
+			it.Decision = nil
 		}
 		v.items = append(v.items, projectItem(it))
 	}

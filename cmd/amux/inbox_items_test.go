@@ -157,3 +157,34 @@ func TestInboxListingsShowEveryCountedItem(t *testing.T) {
 		t.Errorf("inbox items listed %d, counted %d:\n%s", got, o.Inbox.Total(), itemsOut.String())
 	}
 }
+
+func TestDecisionPromptAndIDs(t *testing.T) {
+	d := &items.Decision{Question: "Publish?", Options: []items.Option{{Label: "Yes", Description: "Deploy"}, {Label: "No"}}, Recommend: "No", FreeText: true}
+	it := queue.NewInboxItem(items.Item{Kind: items.KindDecisionNeeded, ID: "it-12345678", State: items.StateOpen, Title: "Draft", Decision: d, Raised: 2, Detail: "Context", Links: []string{"https://example.org"}}, 0)
+	if it.Entry == queue.EntryID(queue.KindDecision, it.ID) {
+		t.Fatal("stale entry")
+	}
+	for _, id := range []string{it.ID, it.Entry} {
+		o := queue.Overview{Items: []queue.InboxItem{it}}
+		if _, err := openDecision(o, id); err == nil || interactiveDecision(o) {
+			t.Fatal("default enabled interactive decision")
+		}
+		o.ActionableDecisions = true
+		got, err := openDecision(o, id)
+		if err != nil || got.Entry != it.Entry {
+			t.Fatal(id, got)
+		}
+	}
+	var b strings.Builder
+	renderInboxItemFull(&b, it, time.Now())
+	s := b.String()
+	if !strings.Contains(s, "Publish?") || strings.Index(s, "Publish?") > strings.Index(s, "Context") || !strings.Contains(s, "No (recommended)") || !strings.Contains(s, "https://example.org") {
+		t.Fatal(s)
+	}
+	for in, want := range map[string]string{"1": "Yes", "": "No", "hold until June": "hold until June"} {
+		got, err := decisionPrompt(strings.NewReader(in+"\n"), &b, d)
+		if err != nil || got != want {
+			t.Fatal(got, err)
+		}
+	}
+}

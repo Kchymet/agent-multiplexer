@@ -22,14 +22,15 @@ import (
 // InboxItem is one active global inbox item. Text fields come from agents:
 // render them as plain text.
 type InboxItem struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"`
-	State   string   `json:"state"`
-	Title   string   `json:"title"`
-	Detail  string   `json:"detail,omitempty"`
-	Suggest string   `json:"suggestedAction,omitempty"`
-	PRs     []string `json:"prs,omitempty"`
-	Links   []string `json:"links,omitempty"`
+	Decision *items.Decision `json:"decision,omitempty"`
+	ID       string          `json:"id"`
+	Kind     string          `json:"kind"`
+	State    string          `json:"state"`
+	Title    string          `json:"title"`
+	Detail   string          `json:"detail,omitempty"`
+	Suggest  string          `json:"suggestedAction,omitempty"`
+	PRs      []string        `json:"prs,omitempty"`
+	Links    []string        `json:"links,omitempty"`
 	// Source raised the item; Workgroup is its coordinator when raised ("" for
 	// a session outside a workgroup). The titles are display names when known.
 	Source         string `json:"source"`
@@ -101,12 +102,12 @@ func NewInboxItem(it items.Item, maxDetail int) InboxItem {
 		detail = string(r[:maxDetail]) + "…"
 	}
 	out := InboxItem{
-		ID: it.ID, Kind: it.Kind, State: it.State, Title: it.Title, Detail: detail, Suggest: it.Suggest,
+		Decision: it.Decision, ID: it.ID, Kind: it.Kind, State: it.State, Title: it.Title, Detail: detail, Suggest: it.Suggest,
 		PRs: it.PRs, Links: it.Links, Source: it.Source, Workgroup: it.Workgroup,
 		Created: it.Created, Updated: it.Updated,
 	}
 	if it.Kind == items.KindDecisionNeeded {
-		out.Entry = EntryID(KindDecision, it.ID)
+		out.Entry = DecisionID(it)
 	}
 	return out
 }
@@ -249,3 +250,20 @@ const (
 	ItemVerbResolve = items.VerbDone    // resolve / close: the item is dealt with
 	ItemVerbDismiss = items.VerbDismiss // dismiss: not worth acting on
 )
+
+// DecisionID changes on re-raise or reopen so stale forms cannot answer a new ask.
+func DecisionID(it items.Item) string {
+	if it.Revision == 0 && it.Raised <= 1 {
+		return EntryID(KindDecision, it.ID)
+	}
+	return EntryID(KindDecision, it.ID, fmt.Sprint(it.Revision), fmt.Sprint(it.Raised))
+}
+
+// ReviewPR adds a terminal-friendly URL only for a fully qualified reference.
+func ReviewPR(ref string) string {
+	repo, number, ok := strings.Cut(ref, "#")
+	if !ok || !strings.Contains(repo, "/") {
+		return ref
+	}
+	return ref + " https://github.com/" + repo + "/pull/" + number
+}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"amux/internal/amuxcfg"
 	"amux/internal/core"
 	"amux/internal/items"
 	"amux/internal/queue"
@@ -83,6 +84,24 @@ func cmdQueue(args []string) error {
 		if len(args) < 1 {
 			return usageErr("inbox answer")
 		}
+		if (isItemID(args[0]) || (len(args) == 1 && strings.HasPrefix(args[0], "d-"))) && amuxcfg.ResolveActionableDecisions() {
+			o, err := readQueue(false)
+			if err != nil {
+				return err
+			}
+			it, err := openDecision(o, args[0])
+			if err != nil {
+				return err
+			}
+			if len(args) == 1 {
+				if !interactiveDecision(o) {
+					return fmt.Errorf("supply answer text or run in a terminal")
+				}
+				renderInboxItemFull(os.Stdout, it, time.Now())
+				return answerDecision(it, os.Stdout)
+			}
+			args[0] = it.Entry
+		}
 		if isFormAnswer(args[1:]) {
 			return inboxFormAnswer(args[0], args[1:])
 		}
@@ -105,7 +124,7 @@ func cmdQueue(args []string) error {
 				return nil
 			}
 		}
-		if len(args) >= 1 && isItemID(args[0]) {
+		if len(args) >= 1 && (isItemID(args[0]) || (strings.HasPrefix(args[0], "d-") && amuxcfg.ResolveActionableDecisions())) {
 			return inboxItemShow(args, os.Stdout)
 		}
 		return questionShow(args, os.Stdout)
@@ -278,6 +297,7 @@ func renderQueue(w io.Writer, o queue.Overview) {
 		case queue.KindGoalInput:
 			fmt.Fprintf(w, "    answer: amux inbox answer %s <text>\n", e.ID)
 		case queue.KindDecision:
+			renderDecision(w, e.Decision)
 			if e.Suggest != "" {
 				fmt.Fprintf(w, "    suggested: %s\n", oneLine(e.Suggest, 160))
 			}
@@ -287,7 +307,11 @@ func renderQueue(w io.Writer, o queue.Overview) {
 			if it, ok := byID[e.Item]; ok {
 				fmt.Fprintf(w, "    from %s · %s · %s\n", oneLine(it.From(), 60), it.State, queue.Age(time.Now(), it.Updated))
 			}
-			fmt.Fprintf(w, "    item %s · answer: amux inbox answer %s <text> · amux inbox ack %s (or resolve, dismiss)\n", e.Item, e.ID, e.Item)
+			arg := "<text>"
+			if o.ActionableDecisions {
+				arg = "[text]"
+			}
+			fmt.Fprintf(w, "    item %s · answer: amux inbox answer %s %s · amux inbox ack %s (or resolve, dismiss)\n", e.Item, e.ID, arg, e.Item)
 		}
 	}
 	// Every counted global inbox item is listed below the questions; the

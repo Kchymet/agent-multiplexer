@@ -291,7 +291,9 @@ func (m *model) handleQueueKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "r", "enter":
-		if has && e.Kind == queue.KindQuestion && e.Form != nil && e.Form.Version == harnessproto.FormVersion {
+		if has && q.ov.ActionableDecisions && e.Kind == queue.KindDecision && e.Decision != nil {
+			m.openDecision(e)
+		} else if has && e.Kind == queue.KindQuestion && e.Form != nil && e.Form.Version == harnessproto.FormVersion {
 			m.openQuestionForm(e)
 		} else if has && e.Kind != queue.KindPermission {
 			m.openQueueReplyForm(e)
@@ -328,6 +330,9 @@ func (m *model) openQueueReplyForm(e queue.Entry) {
 		fields: []*formField{{key: core.QueueTextField, label: "Answer"}},
 	}
 	m.form.context = queueReplyContext(e)
+	if e.Kind == queue.KindDecision && m.qp.ov != nil && m.qp.ov.ActionableDecisions {
+		m.form.context = strings.Join(decisionContext(e), "\n")
+	}
 }
 
 // queueReplyContext is the text a reply answers: each question (with its
@@ -459,6 +464,9 @@ func (m *model) queueLayout(w, h int) queueLayout {
 		var it *queue.InboxItem
 		if v, ok := byID[e.Item]; ok && e.Kind == queue.KindDecision {
 			it = &v
+		}
+		if !q.ov.ActionableDecisions {
+			e.Decision = nil
 		}
 		l.body = append(l.body, decisionEntryLines(e, it, i == q.sel, w)...)
 		l.spans = append(l.spans, [2]int{start, len(l.body)})
@@ -679,13 +687,20 @@ func decisionEntryLines(e queue.Entry, it *queue.InboxItem, selected bool, w int
 		}
 		out = append(out, keys(keyStyle.Render("r")+dim(" reply  ")+keyStyle.Render("d")+dim(" hide"))...)
 	case queue.KindDecision:
+		if e.Decision != nil {
+			out = append(out, hang("    ", e.Decision.Question, w, attnFn, false)...)
+		}
 		if e.Body != "" {
 			out = append(out, hang("    ", e.Body, w, dim, false)...)
 		}
 		if e.Suggest != "" {
 			out = append(out, hang(dim("    suggested: "), e.Suggest, w, dim, true)...)
 		}
-		hints := [][2]string{{"r", "answer"}}
+		key := "r"
+		if e.Decision != nil {
+			key = "Enter/r"
+		}
+		hints := [][2]string{{key, "answer"}}
 		if it == nil || it.State == items.StateOpen {
 			hints = append(hints, [2]string{"a", "acknowledge"})
 		}

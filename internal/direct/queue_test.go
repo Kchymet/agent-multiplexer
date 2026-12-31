@@ -60,6 +60,16 @@ func TestQueueIsProjectedToTheGrant(t *testing.T) {
 	if got := itemIDs(r); !slices.Equal(got, []string{itDecision, itRisk, itOther}) {
 		t.Errorf("all_sessions items = %v", got)
 	}
+	if r.Entries[4].Decision != nil || r.Items[0].Decision != nil {
+		t.Fatal("default exposed interactive fields")
+	}
+	q.qmu.Lock()
+	q.overview.ActionableDecisions = true
+	q.qmu.Unlock()
+	enabled := decodeT[QueueResponse](t, do(s, "GET", PathQueue, all.AccessToken, ""))
+	if enabled.Entries[4].Decision == nil || enabled.Entries[4].Decision.Recommend != "Wait" || enabled.Items[0].Decision == nil {
+		t.Fatal("missing enabled decision")
+	}
 	if r.ServerID != a.ServerID() || r.Entries[0].State != EntryStateOpen || r.Entries[0].RuntimeGeneration != "gen-7" {
 		t.Errorf("entry shape = %+v", r.Entries[0])
 	}
@@ -174,6 +184,12 @@ func TestQueueAnswerPermissionsAndFields(t *testing.T) {
 	}
 	if act := <-q.applied; act.Fields[core.QueueTextField] != "Scope: api, web\nShip: yes" {
 		t.Errorf("text action = %+v", act)
+	}
+	if w := do(s, "POST", path(qDecision), steer.AccessToken, answer(QueueAnswerRequest{IdemKey: "ok4", Answer: "Wait"})); w.Code != 200 {
+		t.Fatalf("decision: %d %s", w.Code, w.Body)
+	}
+	if act := <-q.applied; act.Fields[core.QueueTextField] != "Wait" || act.Fields[core.QueueEntryField] != qDecision {
+		t.Errorf("decision action = %+v", act)
 	}
 	// Replaying a key answers the recorded result without re-running it.
 	n := q.applies.Load()

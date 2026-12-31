@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"amux/internal/agent"
+	"amux/internal/amuxcfg"
 	"amux/internal/store"
 )
 
@@ -48,6 +49,25 @@ func TestCoordinatorGuideTriagesItems(t *testing.T) {
 		} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("%s coordinator guide lacks %q", root.Agent, want)
+			}
+		}
+	}
+}
+
+func TestDecisionGuidanceOptIn(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	for _, on := range []bool{false, true} {
+		if on {
+			if err := amuxcfg.SetActionableDecisions(&on); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := store.Session{ID: "wg", Branch: "amux/test", Agent: agent.GoalRuntime}
+		for _, guide := range []string{memberGuide(s), coordinatorGuide(s), overseerGuide(s), repoGuide(s)} {
+			for _, flag := range []string{"--question", "--option", "--recommend", "--free-text"} {
+				if strings.Contains(guide, flag) != on {
+					t.Errorf("enabled=%v unexpected guidance for %s", on, flag)
+				}
 			}
 		}
 	}

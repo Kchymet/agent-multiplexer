@@ -23,6 +23,7 @@ import (
 	"amux/internal/hostbackend"
 	"amux/internal/keymap"
 	"amux/internal/overseer"
+	"amux/internal/queue"
 	"amux/internal/store"
 	"amux/internal/vterm"
 )
@@ -414,6 +415,21 @@ func (m *model) handleMouse(ev tea.MouseMsg) (tea.Model, tea.Cmd) {
 	// visible body coordinates can start a gesture or route a wheel. Captured
 	// outside motion/release was already handled by selectionMouse above.
 	if ev.X < 0 || ev.X >= m.w || ev.Y < 1 || ev.Y > min(m.paneRows(), max(0, m.h-3)) {
+		return m, nil
+	}
+	if m.qp.open && m.qp.ov != nil && m.qp.ov.ActionableDecisions && m.qf == nil &&
+		ev.X > m.railWidth() && m.qp.confirm == nil && ev.Action == tea.MouseActionPress && ev.Button == tea.MouseButtonLeft {
+		l := m.queueLayout(m.mainWidth(), m.paneRows())
+		row := ev.Y - 1 - len(l.head)
+		if row >= 0 && row < l.avail {
+			row += l.top(m.qp.scroll, m.qp.sel)
+			for i, span := range l.spans {
+				if row >= span[0] && row < span[1] && i < len(m.qp.ov.Entries) && m.qp.ov.Entries[i].Kind == queue.KindDecision {
+					m.queueSelect(i)
+					return m.handleQueueKey(tea.KeyMsg{Type: tea.KeyEnter})
+				}
+			}
+		}
 		return m, nil
 	}
 	if ev.Action == tea.MouseActionPress && ev.Button == tea.MouseButtonLeft && ev.X >= 0 && ev.X < m.railWidth() {
