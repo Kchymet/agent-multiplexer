@@ -34,11 +34,17 @@ event time. Keep them in the tenant partition. None is an export dimension.
 
 | Local field | Meaning and counting rule |
 | --- | --- |
-| `agent_type` | Declared work role such as project, owner, reviewer or service. Keep the harness and model separate. Preserve unknown types as unclassified. |
+| `agent_type` | The three built-in roles are `project`, `owner` and `reviewer`. Custom agent definitions are also supported. Keep the harness and model separate. |
 | `group_id` | Stable logical group across coordinator replacement, restarts and runtime changes. Only an explicit continuity record can carry it forward. Never recycle it. |
 | `project_id`, `owner_id` | Project and accountable owner at the transition. An ownership change starts a new attribution interval. |
 | `reviewer_id` | Explicit reviewer assignment for a review round. Keep separate from the change owner and author. |
-| `service_id` | Service whose lifecycle or deployment is observed. A project may touch several services. |
+| `service_id` | Local scope for the service whose lifecycle or deployment is observed. A project may touch several services. |
+
+The `project` role tracks project outcomes, `owner` owns service lifecycle
+and DORA measures, and `reviewer` tracks review outcomes. Custom definitions
+can reuse registered measures through explicit local mappings. Keep unmapped
+types in overall coverage without inferring a built-in role. Custom definitions
+cannot extend the export schema.
 
 Keep agent and root incarnations alongside the stable group. Use incarnations
 to fence live writes, authorize access and distinguish attempts. Use the
@@ -194,12 +200,17 @@ alerting or automated action follows.
 | Restart, reused session ID, missing goal, queue overflow | No cross-incarnation attribution, explicit gaps |
 | Two pools observe a transfer mid-window | Fence former owner or suppress uncertain totals |
 | Same group switches harness and owner, late event from retired writer | One project, two attribution intervals, stale write rejected |
+| One owner manages two services | One owner role, two independent service histories |
+| Custom definition without a mapping | Included in local coverage, no inferred role or new export field |
 | Two reviewers on one revision, duplicate submission and shared finding | Two requested rounds, at most two first responses and one group finding |
 | Approval without disposition, defect window still open | Quality and escape rate unavailable |
 | One production rollout, three replicas, two linked incidents | One deployment and at most one failed deployment |
 
 ## Service lifecycle and DORA
 
+For each `service_id`, attribute lifecycle and DORA events to the `owner`
+responsible at occurrence. A handoff preserves the service history and starts
+a new owner interval. Count each rollout once across that boundary.
 Track registration, activation, ownership transfer, suspension, restoration
 and retirement per service. Measure time to first activation, active periods
 and observed interruptions separately from agent uptime. A runtime restart

@@ -35,7 +35,9 @@ declared agent type. In **Project**, show owner handoffs and acceptance
 separately from completed goals. In **Review**, pair response time with
 outstanding requests, independently verified fixes and evidence gaps.
 Explain why escaped defects belong to changes. Offer no reviewer leaderboard.
-In **Service**, separate lifecycle, deployment and restoration timelines.
+In **Owner**, select a service to inspect lifecycle, deployment and
+restoration timelines. List services in the scope picker. The agent type
+filter offers project, owner, reviewer and configured custom definitions.
 Drop all local selectors before switching to the domain view.
 
 Expose sample size, missing observations and the [definition](metrics.md).

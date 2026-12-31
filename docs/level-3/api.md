@@ -13,7 +13,10 @@ project, owner, reviewer, service, local tenant or domain. Resolve local
 selectors against the authenticated tenant and current access to history.
 Use an incarnation for an agent attempt and a stable `group_id` for an
 explicitly linked workgroup history. A local `agent_type` filter selects
-the role recorded at occurrence. Require read permission for the entire
+the built-in or custom role recorded at occurrence. The `service` scope
+selects a local `service_id` for lifecycle and DORA measures owned by the
+`owner` role. Selecting a scope never assigns an agent type.
+Require read permission for the entire
 requested scope. Return unavailable for missing producer evidence.
 Forbid selectors on domain queries. Validate half-open UTC ranges against
 retention. Only the previous equal period is available for comparison.
