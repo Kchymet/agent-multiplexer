@@ -17,6 +17,7 @@ both sandboxes enabled. Discovery grants no cross-session write access. amux
 ls, amux send and amux do from a session are scoped the same way: to the session
 itself, or for a coordinator to its workgroup and current direct members.`,
 		Sub: []*cmdSpec{
+			{Name: "health", Summary: "check managed Git and GitHub CLI selection and authentication in this macOS pane"},
 			{Name: "status", Args: "<state>", Summary: "strictly report activity: idle | ready | waiting | running"},
 			{Name: "hook", Args: "<state>", Summary: "nondisruptive Claude-hook activity binding"},
 			{Name: "question", Args: "hold", Summary: "Claude-hook binding: hold an AskUserQuestion for an answer from any amux surface",

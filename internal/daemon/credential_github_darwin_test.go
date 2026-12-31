@@ -78,6 +78,13 @@ func testGitHubSandbox(t *testing.T, live bool) {
 			t.Fatal(err)
 		}
 		t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
+		// Make the login regression deterministic even on runners without
+		// Homebrew gh. A native invocation fails without the broker.
+		t.Setenv("ZDOTDIR", "")
+		profile := fmt.Sprintf("export PATH=%q:/usr/bin:$PATH\n", binDir)
+		if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".zprofile"), []byte(profile), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// A native absolute helper (as written by gh auth setup-git) would bypass
 	// PATH. This sentinel must be replaced by the protected global config.
@@ -155,6 +162,12 @@ func testGitHubSandbox(t *testing.T, live bool) {
 				}
 				script := `set -eu
 test -z "${GH_TOKEN+x}${GITHUB_TOKEN+x}${GH_ENTERPRISE_TOKEN+x}${GITHUB_ENTERPRISE_TOKEN+x}"
+/bin/zsh -lc 'set -eu
+test "$(command -v gh)" = "$2/gh"
+test "$(command -v git)" = "$2/git"
+test "$(gh api --hostname github.com user --jq .login)" = "$1"
+amux agent health >/dev/null
+amux doctor >/dev/null' probe "$1" "${GIT_CONFIG_GLOBAL%/*}"
 test "$(gh api --hostname github.com user --jq .login)" = "$1"
 gh auth status >/dev/null 2>&1
 token=$(gh auth token --hostname github.com)

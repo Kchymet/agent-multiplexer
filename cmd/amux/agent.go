@@ -35,6 +35,11 @@ func cmdAgent(args []string) error {
 		sub = args[0]
 	}
 	switch sub {
+	case "health":
+		if len(args) != 1 || !sessionContextRestricted() {
+			return fmt.Errorf("run amux agent health inside a session pane")
+		}
+		return paneHealth()
 	case "status":
 		return cmdAgentStatus(args[1:], false)
 	case "hook":
