@@ -50,6 +50,9 @@ func (d *Daemon) handle(ctx context.Context, a core.Action) core.Result {
 
 // handleAction is handle without the post-admission wait.
 func (d *Daemon) handleAction(ctx context.Context, a core.Action) core.Result {
+	if a.Action == core.ActionHandoff {
+		return fail("owner acceptance requires authenticated session RPC")
+	}
 	if isItemVerb(a.Action) && !effectAdmissionHeld(ctx) {
 		// Items touch only the item store, under the acting session's lock.
 		return d.handleItemAction(ctx, a)

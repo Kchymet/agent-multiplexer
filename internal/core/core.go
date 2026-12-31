@@ -146,6 +146,7 @@ const (
 	ActionArchive             = "archive"               // TUI one-key toggle: archive⇄restore
 	ActionSetArchived         = "set-archived"          // CLI explicit archive/unarchive (Fields["archived"]=="true")
 	ActionMove                = "move"                  // re-parent an agent into another workgroup (Target)
+	ActionHandoff             = "accept-handoff"        // authenticated service owner only
 	ActionRename              = "rename"                // set a session's display name (Fields["name"])
 	ActionRmRepo              = "rm-repo"               // stop tracking a repo
 	ActionAgentSetRepos       = "agent-set-repos"       // re-scope an agent to exactly Fields["repos"]
@@ -169,6 +170,7 @@ var controlActions = []string{
 	ActionRestart,
 	ActionAuthReload,
 	ActionSteer,
+	ActionHandoff,
 	ActionRename,
 	ActionMove,
 	ActionArchive,
@@ -439,7 +441,8 @@ type Result struct {
 	Error       string `json:"error,omitempty"`
 	// Code is a stable machine-readable failure class, set only where a caller
 	// must tell a failure apart (e.g. "open_pull_requests" from the archive guard).
-	Code string `json:"code,omitempty"`
+	Code      string          `json:"code,omitempty"`
+	Lifecycle json.RawMessage `json:"lifecycle,omitempty"`
 	// Item is the item an item verb (ActionRaiseItem, ActionItemState,
 	// ActionEscalateItem) produced, as JSON (items.Item).
 	Item json.RawMessage `json:"item,omitempty"`

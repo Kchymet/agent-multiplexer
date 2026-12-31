@@ -99,6 +99,9 @@ func (d *DB) RaiseItem(source, workgroup, recipient string, r items.Raise, now i
 			return err
 		}
 		created = true
+		if err := bindDecision(q, it); err != nil {
+			return err
+		}
 		return putItem(q, it)
 	})
 	return it, created, err

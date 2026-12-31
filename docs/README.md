@@ -2,6 +2,8 @@
 
 ## Using amux
 
+- [Typed work, decision records and service handoff](lifecycle.md)
+
 - [Install and first session](../README.md#install)
 - [Security and trust boundaries](../SECURITY.md)
 - [Sandbox configuration, shared accounts and restarting sessions](sandbox-config.md)

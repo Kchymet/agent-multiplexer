@@ -1,0 +1,7 @@
+[
+  {"repo":"harness","pattern":"*","boundary":"internal","group":"gwyn","service":"gwyn-harness","topology":"flow-aligned","owner":"gwyn-operator"},
+  {"repo":"harness","pattern":"contract/*","boundary":"contract","group":"gwyn","service":"gwyn-harness","topology":"flow-aligned","owner":"gwyn-operator"},
+  {"repo":"harness-android","pattern":"*","boundary":"internal","group":"gwyn","service":"gwyn-android","topology":"flow-aligned","owner":"gwyn-operator"},
+  {"repo":"agent-multiplexer","pattern":"*","boundary":"internal","group":"gwyn","service":"gwyn-cli","topology":"flow-aligned","owner":"gwyn-operator"},
+  {"repo":"agent-multiplexer","pattern":"harnessproto/*","boundary":"contract","group":"gwyn","service":"gwyn-cli","topology":"flow-aligned","owner":"gwyn-operator"}
+]

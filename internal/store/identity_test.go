@@ -358,6 +358,11 @@ func writePreIncarnationV3(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
+		`DROP TRIGGER owner_scope`,
+		`DROP TRIGGER project_scope`,
+		`DROP TRIGGER project_archive`,
+		`DROP TRIGGER lifecycle_restore`,
+		`DROP TRIGGER lifecycle_delete`,
 		`DROP INDEX idx_sessions_no_incarnation`,
 		`ALTER TABLE sessions DROP COLUMN incarnation`,
 		`PRAGMA journal_mode=DELETE`,

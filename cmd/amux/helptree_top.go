@@ -148,6 +148,11 @@ target it moves into a new workgroup of its own limited to its repos.`,
 				Flags: []flagSpec{{Name: "new", Usage: "move into a new workgroup of its own"}},
 			},
 			{
+				Name: "lifecycle", Group: groupMore, Args: "<enroll|show|registry|match|publish|withdraw|export|override> ...", run: cmdLifecycle,
+				Summary: "manage opt-in session types and project handoffs on the authoritative daemon",
+				Detail:  lifecycleHelp,
+			},
+			{
 				Name: "recreate", Group: groupMore, Args: "<id>", run: cmdRecreate,
 				Summary: "replace one runtime with current access mounts (host only)",
 				Detail:  "Stored worktree, config and transcript files are preserved.",

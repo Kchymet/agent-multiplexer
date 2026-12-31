@@ -627,6 +627,13 @@ func MoveAgent(ctx context.Context, agentID, targetRootID string) (string, error
 		return "", fmt.Errorf("%q is a workgroup, not an agent", agentID)
 	}
 	oldRoot := a.RootID
+	for _, root := range []string{oldRoot, targetRootID} {
+		if v, err := db.Lifecycle(root); err != nil {
+			return "", err
+		} else if v.Kind == store.Project {
+			return "", fmt.Errorf("cannot move members across project scope")
+		}
+	}
 	source, found, err := db.GetSession(oldRoot)
 	if err != nil {
 		return "", err
@@ -883,6 +890,11 @@ func DeleteByID(ctx context.Context, id string) error {
 		return fmt.Errorf("no such workgroup or agent %q\n  `amux ls` lists them", id)
 	}
 	if s.IsRoot() {
+		if v, err := db.Lifecycle(id); err != nil {
+			return err
+		} else if v.Kind == store.Project && !v.Retired {
+			return fmt.Errorf("archive project before deleting it")
+		}
 		if s.Role() == store.RoleRepo {
 			return fmt.Errorf("%q is repo %s's home session; it goes with the repo (amux repo rm %s)", id, s.Repo, s.Repo)
 		}
@@ -985,6 +997,35 @@ func Dispatch(ctx context.Context, a core.Action, stopEngine func(id string)) (s
 	if err := GuardOpenPRs(ctx, a); err != nil {
 		return "", err
 	}
+	// A denied retirement must leave the runtime intact. Commit the typed
+	// archive (including its policy check) before stopping it. Self-completion
+	// uses ApplyResult directly and reaches the same store transaction.
+	switch a.Action {
+	case core.ActionSetArchived, core.ActionArchive, core.ActionKill, core.ActionDelete:
+		db, err := store.Open()
+		if err != nil {
+			return "", err
+		}
+		v, err := db.Lifecycle(a.ID)
+		db.Close()
+		if err != nil {
+			return "", err
+		}
+		if v.Kind == store.Project && !v.Retired {
+			if a.Action == core.ActionKill || a.Action == core.ActionDelete {
+				return "", fmt.Errorf("archive project before deleting it")
+			}
+			if a.Action == core.ActionArchive || a.Fields["archived"] == "true" {
+				if err := SetArchived(ctx, a.ID, true); err != nil {
+					return "", err
+				}
+				if stopEngine != nil {
+					stopEngine(a.ID)
+				}
+				return "", nil
+			}
+		}
+	}
 	if stopEngine != nil && core.DescriptorFor(a.Action).StopsEngine {
 		stopEngine(a.ID)
 	}
@@ -1048,7 +1089,7 @@ func ApplyResult(ctx context.Context, a core.Action) (string, error) {
 	case core.ActionNewWorkgroup, core.ActionCreateWorkspace:
 		id, _, err := applyNewWorkgroup(ctx, a)
 		return id, err
-	case core.ActionRaiseItem, core.ActionItemState, core.ActionEscalateItem, core.ActionQueueAnswer, core.ActionQueueDismiss, core.ActionQueueRelease:
+	case core.ActionHandoff, core.ActionRaiseItem, core.ActionItemState, core.ActionEscalateItem, core.ActionQueueAnswer, core.ActionQueueDismiss, core.ActionQueueRelease:
 		// Item and queue verbs touch only the item store and live runtimes; daemon.handle serves them
 		// (internal/daemon/items.go) before any workspace dispatch.
 		return "", fmt.Errorf("%s is served by the amux daemon", a.Action)
