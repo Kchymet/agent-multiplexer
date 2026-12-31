@@ -189,13 +189,9 @@ an ordinary turn and leaves the goal exactly as it is, and only the explicit
 `goal` verb resumes it. A `complete` goal is never reopened by either: the next
 task starts a fresh goal with its own accounting.
 
-Claude Code uses its explicit running hook state and a continuation prompt in
-the existing conversation. Idle, waiting and unknown states reopen without
-automatic submission — except a Claude goal coordinator, whose goal file is read
-at every launch: an `active` or `waiting` goal is relaunched with its goal-aware
-continuation whatever the hook state was, and that continuation is never
-recorded as a new task (`goal.auto_resume`, default on; see
-[goal mode](default-sessions.md#claude-coordinators-goal-mode-through-amuxs-hooks)).
+Claude Code uses the running hook state, goal record and normalized events
+for [automatic recovery](recovery.md). A recovery prompt continues the
+existing goal and counts against its continuation budget.
 Legacy Codex PTY has no built-in running hook. See
 [session restart behavior](sandbox-config.md#macos-certificate-trust-and-restarting-a-session).
 

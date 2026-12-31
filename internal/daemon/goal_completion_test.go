@@ -27,6 +27,7 @@ import (
 type goalAppServer struct {
 	endpoint string
 	threadID string
+	starts   chan string
 	ready    chan struct{} // closed once the supervisor has read the (empty) goal
 
 	mu   sync.Mutex
@@ -35,7 +36,7 @@ type goalAppServer struct {
 
 func newGoalAppServer(t *testing.T) *goalAppServer {
 	t.Helper()
-	g := &goalAppServer{threadID: "goal-thread", ready: make(chan struct{})}
+	g := &goalAppServer{starts: make(chan string, 8), threadID: "goal-thread", ready: make(chan struct{})}
 	var once sync.Once
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
@@ -65,6 +66,9 @@ func newGoalAppServer(t *testing.T) *goalAppServer {
 				result = map[string]any{"capabilities": map[string]any{}}
 			case "thread/start", "thread/resume":
 				result = map[string]any{"thread": map[string]any{"id": g.threadID}}
+			case "turn/start":
+				g.starts <- string(raw)
+				result = map[string]any{"turn": map[string]any{"id": "resumed"}}
 			case "thread/goal/get":
 				result = map[string]any{"goal": nil}
 			}

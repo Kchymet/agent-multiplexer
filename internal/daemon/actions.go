@@ -734,7 +734,7 @@ func (d *Daemon) replaceSessionWith(ctx context.Context, id string, opts replace
 		session := spec.Session
 		launch := func(dir string, env, argv []string, endpoint string) (any, error) {
 			published, _, err := d.publishPermissionRuntime(id, func() (any, error) {
-				return d.codex.Ensure(ctx, id, dir, env, argv, endpoint, session.Model, session.Prompt, session.ClaudeID, codexapp.LaunchOptions{Sandbox: panespec.CodexSandboxForLaunch(), RestartWork: work, Goals: agent.NativeGoals(session)})
+				return d.codex.Ensure(ctx, id, dir, env, argv, endpoint, session.Model, session.Prompt, session.ClaudeID, codexapp.LaunchOptions{Sandbox: panespec.CodexSandboxForLaunch(), RestartWork: work, Goals: agent.NativeGoals(session), SuppressRecovery: d.suppressNativeRecovery(session)})
 			})
 			if err != nil {
 				return nil, err

@@ -13,6 +13,7 @@ import (
 	"amux/internal/cfghome"
 	"amux/internal/claudecfg"
 	"amux/internal/claudegoal"
+	"amux/internal/continuation"
 	"amux/internal/core"
 	"amux/internal/engine"
 	"amux/internal/hostprep"
@@ -170,6 +171,9 @@ func (h claudeHarness) PlanLaunch(req LaunchRequest) (LaunchDecision, error) {
 		}
 		// Pinned but no transcript under any candidate path: don't silently start
 		// fresh — make the fallback visible in the log and on the rail.
+		if continuation.IsPrompt(req.ResumePrompt) {
+			return LaunchDecision{}, errors.New("cannot recover a missing pinned conversation")
+		}
 		warnResumeFailed(req)
 		extra, err := h.launchPrompt(req)
 		if err != nil {

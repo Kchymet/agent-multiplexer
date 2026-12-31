@@ -24,8 +24,8 @@ func TestRestartAndDaemonRestoreContinueOnlyRunningWork(t *testing.T) {
 				launches := 0
 				d.resolve = func(spec panespec.LaunchSpec, tab int) (string, []string, []string, error) {
 					launches++
-					if spec.ResumeWork != want || spec.Session.ClaudeID != convID("a1") {
-						t.Fatal("restart lost work intent or conversation")
+					if spec.ResumeWork || spec.Session.ClaudeID != convID("a1") {
+						t.Fatal("restart submitted before recovery admission or lost conversation")
 					}
 					return "", nil, []string{kind}, nil
 				}

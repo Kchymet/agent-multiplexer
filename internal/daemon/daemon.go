@@ -53,6 +53,7 @@ import (
 // owns the agent engine: agents run inside the daemon-held engine, not the UI,
 // so closing or restarting a client never stops them.
 type Daemon struct {
+	recovery *recoveryScheduler
 	// resources is the background process sampler behind QueryResources (nil
 	// until Run starts it, or when sampling is off; resourcesOff says why).
 	resourcesMu  sync.Mutex
@@ -321,6 +322,7 @@ func New(self string, sources []source.Source, interval time.Duration) *Daemon {
 	control, err := amuxcfg.ResolveCodexControl()
 	goalAutoResume, goalErr := amuxcfg.ResolveGoalAutoResume()
 	d := &Daemon{
+		recovery:         newRecoveryScheduler(),
 		codexControl:     control,
 		configErr:        errors.Join(err, goalErr),
 		goalAutoResume:   goalAutoResume,
@@ -652,6 +654,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		case <-ctx.Done():
 		case <-d.firstPoll:
 			d.restoreLiveAgents(ctx)
+			d.recoveryLoop(ctx)
 		}
 	})
 
@@ -917,6 +920,14 @@ func (d *Daemon) pollOnce(ctx context.Context) {
 		return all[i].StartedAt < all[j].StartedAt
 	})
 
+	if d.recovery != nil {
+		for i := range all {
+			if value, ok := d.recovery.status.Load(all[i].ID); ok && value != "" {
+				all[i].Recovery = value.(string)
+				all[i].Status += " · " + all[i].Recovery
+			}
+		}
+	}
 	d.mu.Lock()
 	d.sessions = all
 	d.mu.Unlock()
@@ -1550,6 +1561,9 @@ func (d *Daemon) startAgentWith(ctx context.Context, aid string, intent startInt
 	if err != nil {
 		return err
 	}
+	if intent.recoveryPrompt != "" && (spec.Session.Archived || spec.Session.ClaudeID != intent.thread || !d.recoveryEnabled(spec.Session)) {
+		return errors.New("recovery target changed")
+	}
 	work := d.restartIntent(intent, &spec)
 	if d.structuredControl(spec.Session) {
 		_, err := d.ensureSupervisorSpec(ctx, spec, work)
@@ -1617,7 +1631,7 @@ func (d *Daemon) ensureSupervisorSpec(ctx context.Context, spec panespec.LaunchS
 		work = restart[0]
 	}
 	published, _, err := d.publishPermissionRuntime(agentID, func() (any, error) {
-		return d.codex.Ensure(ctx, agentID, dir, env, argv, endpoint, sess.Model, sess.Prompt, sess.ClaudeID, codexapp.LaunchOptions{Sandbox: panespec.CodexSandboxForLaunch(), RestartWork: work, Goals: agent.NativeGoals(sess)})
+		return d.codex.Ensure(ctx, agentID, dir, env, argv, endpoint, sess.Model, sess.Prompt, sess.ClaudeID, codexapp.LaunchOptions{Sandbox: panespec.CodexSandboxForLaunch(), RestartWork: work, Goals: agent.NativeGoals(sess), SuppressRecovery: d.suppressNativeRecovery(sess)})
 	})
 	if err != nil {
 		return nil, err

@@ -37,6 +37,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"amux/internal/continuation"
 )
 
 // Goal statuses. active, paused, blocked, budgetLimited and complete share the
@@ -169,7 +171,7 @@ func OnPrompt(s State, prompt string, now time.Time) State {
 	if prompt == "" {
 		return s
 	}
-	if strings.HasPrefix(prompt, RestartPrompt) {
+	if strings.HasPrefix(prompt, RestartPrompt) || continuation.IsPrompt(prompt) {
 		return OnRestart(s, now)
 	}
 	user, origin := Origin(prompt)
@@ -246,7 +248,7 @@ var HarnessTags = []string{
 // harness's; text after them is the user's, with the blocks dropped.
 func Origin(prompt string) (user, origin string) {
 	prompt = strings.TrimSpace(prompt)
-	if strings.HasPrefix(prompt, Marker) {
+	if strings.HasPrefix(prompt, Marker) || continuation.IsPrompt(prompt) {
 		return "", OriginAmux
 	}
 	rest, stripped := prompt, false

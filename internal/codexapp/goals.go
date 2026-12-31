@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"amux/internal/agent"
+	"amux/internal/continuation"
 )
 
 // RestartWork is host-owned evidence of work running before shutdown. A goal's
@@ -272,7 +273,7 @@ func (s *Supervisor) restoreGoal(ctx context.Context, resumed bool, w *RestartWo
 		return nil
 	}
 	if goal != nil {
-		if goal.Status == GoalPaused && goalWasActive(intent, recorded, w, threadID, goal.key()) {
+		if !s.cfg.SuppressRecovery && goal.Status == GoalPaused && goalWasActive(intent, recorded, w, threadID, goal.key()) {
 			// Change status only: preserve the objective, budget and usage.
 			params := map[string]any{"threadId": threadID, "status": GoalActive}
 			if err := s.setGoal(ctx, params, "goal resumed: it was active before the restart or disconnect", nil); err != nil {
@@ -287,7 +288,7 @@ func (s *Supervisor) restoreGoal(ctx context.Context, resumed bool, w *RestartWo
 	if w == nil || w.ThreadID != threadID {
 		return nil
 	}
-	if w.Continue && w.GoalKey == "" {
+	if !s.cfg.SuppressRecovery && w.Continue && w.GoalKey == "" {
 		_, err := s.rpc.call(ctx, "turn/start", map[string]any{"threadId": w.ThreadID, "input": inputBlocks(agent.ResumeWorkPrompt)})
 		if err != nil {
 			return fmt.Errorf("codexapp continue interrupted work: %w", err)
@@ -353,7 +354,7 @@ func (s *Supervisor) observeUserTask(method string, params json.RawMessage) {
 		}
 	}
 	text := strings.TrimSpace(strings.Join(texts, "\n"))
-	if text == "" {
+	if text == "" || continuation.IsPrompt(text) {
 		return
 	}
 	s.mu.Lock()

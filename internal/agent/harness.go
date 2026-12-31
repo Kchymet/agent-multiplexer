@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"amux/internal/cfghome"
+	"amux/internal/continuation"
 	"amux/internal/core"
 	"amux/internal/engine"
 	"amux/internal/hostprep"
@@ -163,7 +164,7 @@ type LaunchRequest struct {
 
 // ResumeWorkPrompt is submitted once on a host-authorized restart of an active
 // task. It neither replays the creation prompt nor authorizes paused work.
-const ResumeWorkPrompt = "This session was restarted while you were working. Continue the in-progress task from the existing conversation and current workspace state. Preserve the current goal, progress and budget. Do not resume any goal or task the user explicitly paused, and do not repeat work already completed."
+const ResumeWorkPrompt = continuation.RestartPrompt
 
 func resumedExtra(req LaunchRequest, args ...string) []string {
 	if !req.ResumeWork {

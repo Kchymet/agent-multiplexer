@@ -83,6 +83,7 @@ type Config struct {
 	// Goals marks a goal session: every user task observed on the thread is
 	// established as its native goal (see goals.go). The launcher must have
 	// enabled the goals feature for this server (codexcfg.NativeGoals).
+	SuppressRecovery  bool // host opt-out or a protected wait
 	Goals             bool
 	InitialPrompt     string        // submitted only when the handshake creates a fresh thread
 	ApprovalPolicy    string        // "" ⇒ defaultApprovalPolicy
@@ -605,6 +606,9 @@ func (s *Supervisor) handshake(ctx context.Context) error {
 	id := threadIDFromResult(res)
 	if id == "" && resumed {
 		id = s.cfg.ResumeThreadID // resumed onto the pinned id even if the server echoed nothing
+	}
+	if resumed && id != s.cfg.ResumeThreadID {
+		return errors.New("codexapp: resumed a different thread")
 	}
 	if id == "" {
 		return errors.New("codexapp: no thread id from handshake")

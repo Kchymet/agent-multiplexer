@@ -181,3 +181,12 @@ The worker never starts a new agent to consume a stale prompt.
 A delivered answer has reached the selected channel (the local Claude hook
 result, Codex response, accepted turn start or pane input queue). The
 agent may still be working through earlier input. See [inbox recovery](items.md#answer-delivery).
+
+## Recovery delivery
+
+[Automatic recovery](recovery.md) uses an exact reserved sentence with a
+closed list of reasons as its provenance marker. Both goal observers recognize
+it. Live PTY delivery uses the same keys and composer checks as automatic
+steering, requires a visible pane and refuses to dismiss questions. There
+is no new key sequence. A durable attempt record fences submission across
+daemon restarts. Structured delivery shares the wake turn-start path.

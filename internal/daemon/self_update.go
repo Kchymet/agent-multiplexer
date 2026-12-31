@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -281,7 +282,7 @@ func (d *Daemon) loadPendingAtSafePoint(ctx context.Context, u *selfupdate.Updat
 	// and the restart flag set below refuses steers from then on, so the
 	// restart journal captures every agent idle and each relaunches with its
 	// conversation.
-	release := d.admitSessions(ids...)
+	release := d.admitSessions(append(slices.Clone(ids), coldRecoveryAdmission)...)
 	defer release()
 	if again, blocking := d.daemonRestartBlockers(); len(blocking) > 0 || !sameMembers(ids, again) {
 		d.selfUpdate.safe.Observe(1)

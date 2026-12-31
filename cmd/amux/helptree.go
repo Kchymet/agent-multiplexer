@@ -379,8 +379,8 @@ func configSpec() *cmdSpec {
                                         applies the next time the dashboard opens
   codex.control app-server|pty          the daemon's Codex rollout selection (default pty;
                                         daemon restart required; AMUX_CODEX_CONTROL overrides)
-  goal.auto_resume on|off               a restarted goal coordinator resumes an active or
-                                        waiting goal (default on; read at daemon start)
+  goal.auto_resume on|off               resume interrupted active coordinator goals
+                                        (default on; read at daemon start)
   update.auto on|off                    automatic amux self-update (default on;
                                         AMUX_NO_AUTO_UPDATE=1 also disables)
   questions.claude_hold on|off          hold Claude's AskUserQuestion so any amux surface
