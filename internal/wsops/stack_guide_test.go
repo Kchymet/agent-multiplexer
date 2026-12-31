@@ -43,7 +43,12 @@ func TestNativeStackGolden(t *testing.T) {
 					t.Errorf("missing %q", line)
 				}
 			}
-			for _, old := range []string{"no stacking tools", "Stacked on #", "Followed by #", "gh pr edit <n> --base", "native-stack-guide", "%!", "gh stack submit --open"} {
+			for _, old := range []string{
+				"no stacking tools", "Stacked on #", "Followed by #",
+				"gh pr edit <n> --base", "--base <predecessor-branch>",
+				`gh pr create --draft --head "$HEAD" --base "$BASE"`,
+				"gh stack submit --open", "native-stack-guide", "%!",
+			} {
 				if strings.Contains(text, old) {
 					t.Errorf("unexpected %q", old)
 				}

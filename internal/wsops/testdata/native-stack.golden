@@ -3,11 +3,11 @@ gh extension install github/gh-stack
 Exit 9 means disabled
 No manual fallback
 NEVER run `gh stack merge`
-Avoid interactive `gh stack modify` and `gh stack switch`
+NEVER use TTY-only `gh stack modify` or `gh stack switch`
 Never eval `--print-path`
 .amux/git/<hash>.git/worktrees/checkout
 no shared catalog or lock
-gh pr create --draft
+gh pr create --draft --head "$HEAD" --base "$LANDING"
 Use PR numbers only, bottom to top
 GH_REPO="$REPO" gh stack link --base "$LANDING" 41 42
 additive and can fix bases
@@ -20,7 +20,8 @@ gh stack checkout <stack-number|pr>
 gh stack rebase
 gh stack sync
 automatic `--onto`
---accept-base-change
+gh stack sync --accept-base-change
+gh stack rebase --accept-base-change
 exit 0 without pushing
 gh stack view --json
 headRefOid,statusCheckRollup
@@ -42,3 +43,8 @@ git merge-base --is-ancestor
 git range-diff
 Never guess a boundary
 No retry loops
+automatically push branches and create PRs
+intended layer diff after linking before ready
+Plain `gh stack submit` opens an editor in a TTY
+No existing catalog is required
+retry at most twice with backoff
