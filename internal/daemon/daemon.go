@@ -277,7 +277,10 @@ type Daemon struct {
 	// member's transition wakes its coordinator (memberwake.go).
 	memberWatch memberWatch
 	// items is the upward-signal API (internal/itemsvc, items.go). Built in New.
-	items *itemsvc.Service
+	items           *itemsvc.Service
+	metricInventory atomic.Pointer[map[string]store.MetricSession]
+	metrics         chan metricEvent
+
 	// queue remembers the user's dismissals and recent answers of question
 	// queue entries (queue.go); queueSourcesFn replaces what deriving it reads
 	// (tests only).
@@ -322,6 +325,7 @@ func New(self string, sources []source.Source, interval time.Duration) *Daemon {
 	control, err := amuxcfg.ResolveCodexControl()
 	goalAutoResume, goalErr := amuxcfg.ResolveGoalAutoResume()
 	d := &Daemon{
+		metrics:          make(chan metricEvent, 1024),
 		recovery:         newRecoveryScheduler(),
 		codexControl:     control,
 		configErr:        errors.Join(err, goalErr),
@@ -663,6 +667,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if d.directSupervisor != nil {
 		startRunWorker(func() { d.directSupervisor(ctx) })
 	}
+	startRunWorker(func() { d.metricsLoop(ctx) })
 	// Member PRs are polled on their own (much slower) clock.
 	startRunWorker(func() { d.prWatchLoop(ctx) })
 	// Per-session CPU/memory, sampled off the RPC path.

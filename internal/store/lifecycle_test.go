@@ -254,3 +254,47 @@ func TestProjectLegacyAndUnboundedScope(t *testing.T) {
 	}
 	lifeOK(t, d.SetArchivedFlag("p", true, 1))
 }
+
+// Schema 3 exists on both sides of the additive metrics migration (#368).
+// Reopen each shape and exercise both sets of features on the same sessions.
+func TestLifecycleMigrationWithMetrics(t *testing.T) {
+	for _, withMetrics := range []bool{false, true} {
+		t.Run(map[bool]string{false: "pre-metrics", true: "existing-metrics"}[withMetrics], func(t *testing.T) {
+			d := openTemp(t)
+			lifeOK(t, d.PutSession(Session{ID: "p", Agent: "codex", Scope: ScopeWork}))
+			lifeOK(t, d.PutSession(Session{ID: "a", RootID: "p"}))
+			exec := func(query string) { t.Helper(); _, err := d.sql.Exec(query); lifeOK(t, err) }
+			exec(`DROP TRIGGER owner_scope; DROP TRIGGER project_scope; DROP TRIGGER project_archive;
+ DROP TRIGGER lifecycle_restore; DROP TRIGGER lifecycle_delete;
+ DROP TABLE lifecycle; DROP TABLE project_decisions; DROP TABLE decision_scope;
+ DROP TABLE service_registry; DROP TABLE service_rules; DROP TABLE handoff_versions;
+ DROP TABLE handoff_acceptances; DROP TABLE retirement_overrides; PRAGMA user_version=3;`)
+			if withMetrics {
+				exec("UPDATE project_floor SET cutoff=123")
+				exec("UPDATE sessions SET metric_since=42 WHERE id='a'")
+			} else {
+				exec("DROP TRIGGER project_move; DROP TABLE project_floor; DROP TABLE project_v1; ALTER TABLE sessions DROP COLUMN metric_since")
+			}
+			db, err := Open()
+			lifeOK(t, err)
+			defer db.Close()
+			version, err := db.SchemaVersion()
+			lifeOK(t, err)
+			if version != CurrentSchemaVersion || projectState(t, db).Kind != "" {
+				t.Fatal("migration changed enrollment or schema")
+			}
+			var floor, since int64
+			lifeOK(t, db.sql.QueryRow("SELECT cutoff,metric_since FROM project_floor,sessions WHERE sessions.id='a'").Scan(&floor, &since))
+			if withMetrics && (floor != 123 || since != 42) {
+				t.Fatal("lost metric state", floor, since)
+			}
+			lifeOK(t, db.PutRepo(Repo{Name: "api"}))
+			lifeOK(t, db.SetCoordinatorRepoGrants("p", []string{"api"}))
+			lifeOK(t, db.Enroll("p", Project))
+			lifeReject(t, db.SetArchivedFlag("p", true, 1))
+			if _, err := db.MetricSessions(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

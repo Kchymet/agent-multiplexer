@@ -489,6 +489,12 @@ CREATE TABLE IF NOT EXISTS session_prs (
 	if err := migrateIncarnations(q); err != nil {
 		return err
 	}
+	if err := addColumn(q, "sessions", "metric_since", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if _, err := q.Exec(metricsSchema); err != nil {
+		return err
+	}
 	if _, err := q.Exec(lifecycleSchema); err != nil {
 		return err
 	}

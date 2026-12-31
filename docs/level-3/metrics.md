@@ -2,6 +2,10 @@
 
 [Roadmap](README.md) · [API](api.md) · [Privacy](privacy.md)
 
+[Local v1](local.md) is available now. The following target design extends
+that release. Local v1 permits bounded metadata replay from pinned private
+transcripts. The proposed cloud path has no access to these sources.
+
 ## Local producer contract
 
 Proposed `internal/workload` registers typed adapters at build time. Each
@@ -25,7 +29,7 @@ projection with a savepoint. On projection failure preserve the primary
 operation and mark coverage incomplete. Drain asynchronously. Commit the
 unique transition key, reducer update and cursor together. Replays are
 idempotent. Reorder by source sequence within a bounded window, flag late
-gaps and clock regressions. Never scan transcripts to fill gaps.
+gaps and clock regressions. Never infer missing events from transcript text.
 
 ## Typed local attribution
 

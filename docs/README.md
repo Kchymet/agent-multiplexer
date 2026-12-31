@@ -20,7 +20,7 @@
 
 ## Integrating and developing
 
-- [Level 3 workload metrics (post-launch proposal)](level-3/README.md)
+- [Level 3 local workload metrics and roadmap](level-3/README.md)
 - [Architecture overview: clients, control APIs, compute broker and backends](architecture-overview.md)
 - [Contributing and verification commands](../CONTRIBUTING.md)
 - [Local daemon and optional legacy relay](client-server.md)
