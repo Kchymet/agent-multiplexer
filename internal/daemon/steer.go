@@ -72,6 +72,11 @@ func (d *Daemon) steer(ctx context.Context, a core.Action) error {
 	if d.engine == nil {
 		return fmt.Errorf("engine unavailable")
 	}
+	if d.recovery != nil && verb == core.SteerStop {
+		if err := d.recordRecoveryStop(a.ID); err != nil {
+			journal(a.ID, core.JournalError, "could not persist stop for automatic recovery")
+		}
+	}
 	return d.steerUnconsumed(ctx, a, verb)
 }
 

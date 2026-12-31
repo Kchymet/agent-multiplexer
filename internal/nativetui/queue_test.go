@@ -303,3 +303,96 @@ func TestQueuePanel(t *testing.T) {
 		t.Fatal("esc did not close the queue panel")
 	}
 }
+
+func TestDecisionFormSelection(t *testing.T) {
+	for _, click := range []bool{false, true} {
+		m := resourcesModel()
+		spy := &reconnectClient{}
+		m.client = spy
+		m.w, m.h = 140, 40
+		e := queue.Entry{Kind: queue.KindDecision, ID: "d-bodrlnkrvk", Title: "Draft", Body: "Review the copy", PRs: []string{"org/site#12"}, Links: []string{"https://example.org"}, Decision: &items.Decision{Question: "Publish?", Options: []items.Option{{Label: "Yes", Description: "Deploy"}, {Label: "No"}}, Recommend: "No", FreeText: true}}
+		m.Update(queueFrame(t, queue.Overview{ActionableDecisions: true, Entries: []queue.Entry{e}}))
+		press(m, "i")
+		if click {
+			l := m.queueLayout(m.mainWidth(), m.paneRows())
+			m.handleMouse(tea.MouseMsg{X: m.railWidth() + 2, Y: 1 + len(l.head), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+		} else {
+			press(m, "enter")
+		}
+		if m.qf == nil || !m.qf.selected[0][1] || m.qf.cursor[0] != 1 {
+			t.Fatalf("click=%v form=%+v", click, m.qf)
+		}
+		out := ansi.Strip(strings.Join(m.questionFormLines(100, 30), "\n"))
+		for _, want := range []string{"Publish?", "No (recommended)", "Deploy", "org/site#12", "https://example.org", "Review the copy", "Other"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("missing %q: %s", want, out)
+			}
+		}
+		if click {
+			press(m, "o")
+			typeText(m, "later")
+		}
+		press(m, "enter")
+		if m.qf == nil || m.qf.tab != 1 {
+			t.Fatal("selection must go to review")
+		}
+		if click && *m.qf.answer().Answers[0].Other != "later" {
+			t.Fatal(m.qf.answer())
+		}
+		runSends(press(m, "enter"))
+		want := "No"
+		if click {
+			want = "later"
+		}
+		spy.mu.Lock()
+		var actions []core.Action
+		for _, a := range spy.actions {
+			if a.Action == core.ActionQueueAnswer {
+				actions = append(actions, a)
+			}
+		}
+		spy.mu.Unlock()
+		if m.qf != nil || len(actions) != 1 || actions[0].Fields[core.QueueTextField] != want || actions[0].Fields[core.QueueEntryField] != e.ID {
+			t.Fatalf("review sent %+v, want %q", actions, want)
+		}
+	}
+}
+
+func TestDecisionOpenTextAndLegacy(t *testing.T) {
+	m := resourcesModel()
+	e := queue.Entry{Kind: queue.KindDecision, ID: "d-bodrlnkrvk", Title: "Draft", PRs: []string{"org/site#12"}, Decision: &items.Decision{Question: "What needs edits?", FreeText: true}}
+	m.Update(queueFrame(t, queue.Overview{ActionableDecisions: true, Entries: []queue.Entry{e}}))
+	press(m, "i")
+	press(m, "enter")
+	if m.qf == nil || m.qf.edit != editOther {
+		t.Fatal("missing free text editor")
+	}
+	out := ansi.Strip(strings.Join(m.questionFormLines(90, 30), "\n"))
+	if !strings.Contains(out, "What needs edits?") || !strings.Contains(out, "https://github.com/org/site/pull/12") {
+		t.Fatal(out)
+	}
+	m.qf = nil
+	e.Decision = nil
+	m.Update(queueFrame(t, queue.Overview{ActionableDecisions: true, Entries: []queue.Entry{e}}))
+	press(m, "enter")
+	if m.form == nil || m.form.extra[core.QueueEntryField] != e.ID {
+		t.Fatal("legacy text reply missing")
+	}
+}
+
+func TestDecisionOffKeepsLegacyInteraction(t *testing.T) {
+	m := resourcesModel()
+	m.w, m.h = 140, 40
+	e := queue.Entry{ID: "d-bodrlnkrvk", Kind: queue.KindDecision, Title: "Draft", Decision: &items.Decision{Question: "Publish?", FreeText: true}}
+	m.Update(queueFrame(t, queue.Overview{Entries: []queue.Entry{e}}))
+	press(m, "i")
+	l := m.queueLayout(m.mainWidth(), m.paneRows())
+	m.handleMouse(tea.MouseMsg{X: m.railWidth() + 2, Y: 1 + len(l.head), Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if m.qf != nil || m.form != nil {
+		t.Fatal("click opened a form by default")
+	}
+	press(m, "enter")
+	if m.qf != nil || m.form == nil || m.form.extra[core.QueueEntryField] != e.ID {
+		t.Fatal("expected original text reply")
+	}
+}

@@ -9,7 +9,7 @@ ship in both workspace guides and the create-pr and babysit-pr skills.
 On the host, use Git >= 2.36 and GitHub CLI >= 2.90, authenticate with
 `gh auth login`, run `gh extension install github/gh-stack` and reopen panes.
 Use `gh extension upgrade stack` for an older installation. Check `amux doctor`
-and run `gh stack --help` inside the session. Doctor uses the daemon's tracked
+on the host and `gh stack --help` inside the session. Doctor uses the daemon's tracked
 inventory. For GitHub.com it reads `GET /repos/OWNER/REPO/stacks?per_page=1`.
 An empty list still means enabled. On 404 it checks PR read access before
 reporting disabled. Other hosts, missing inventory, timeouts, inaccessible

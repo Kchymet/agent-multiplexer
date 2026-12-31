@@ -97,6 +97,10 @@ func queueRows() []core.Session {
 	}
 }
 
+func billingDecision() *items.Decision {
+	return &items.Decision{Question: "Start the rewrite now?", Options: []items.Option{{Label: "Start", Description: "Create the workgroup"}, {Label: "Wait", Description: "Keep the current module"}}, Recommend: "Wait", FreeText: true}
+}
+
 func queueEntries() []queue.Entry {
 	return []queue.Entry{
 		{ID: qPermission, Kind: queue.KindPermission, Session: "a1", SessionTitle: "api work", Workgroup: "wg1",
@@ -109,7 +113,7 @@ func queueEntries() []queue.Entry {
 				{Header: "Ship", Question: "Ship today?", Options: []queue.Option{{Label: "yes"}, {Label: "no"}}},
 			}},
 		{ID: qGoal, Kind: queue.KindGoalInput, Session: "wg1", SessionTitle: "Billing", Workgroup: "wg1", Title: "Which region?", Body: "Which region should the rollout start in?", Created: 1795400000000},
-		{ID: qDecision, Kind: queue.KindDecision, Session: "wg1", Workgroup: "wg1", Item: itDecision, Title: "Rewrite billing?",
+		{Decision: billingDecision(), ID: qDecision, Kind: queue.KindDecision, Session: "wg1", Workgroup: "wg1", Item: itDecision, Title: "Rewrite billing?",
 			Body: "The old billing module blocks the migration.", Suggest: "new workgroup for the rewrite", PRs: []string{"acme/api#12"}, Created: 1795300000000},
 		{ID: qConsole, Kind: queue.KindQuestion, Session: ConsoleID, Title: "Track a repo?", Questions: []queue.Question{{Question: "Track a repo?"}}},
 		{ID: qOther, Kind: queue.KindGoalInput, Session: "wg3", Workgroup: "wg3", Title: "Docs tone?"},
@@ -119,7 +123,7 @@ func queueEntries() []queue.Entry {
 func queueItems() []items.Item {
 	gi := items.GlobalInbox()
 	return []items.Item{
-		{ID: itDecision, Kind: items.KindDecisionNeeded, Title: "Rewrite billing?", Detail: "The old billing module blocks the migration.",
+		{Decision: billingDecision(), ID: itDecision, Kind: items.KindDecisionNeeded, Title: "Rewrite billing?", Detail: "The old billing module blocks the migration.",
 			PRs: []string{"acme/api#12"}, Suggest: "new workgroup for the rewrite", State: items.StateOpen, Source: "wg1", Workgroup: "wg1",
 			Recipient: gi, Raised: 1, Created: 1795300000000, Updated: 1795300000000,
 			History: []items.Event{{At: 1795300000000, By: "wg1", Action: items.EventRaised}}},

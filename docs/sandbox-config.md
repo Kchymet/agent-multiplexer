@@ -254,6 +254,22 @@ read-only executable alias. This keeps other host extensions and manifests
 outside the grant. Use `gh stack --help` in the pane to test discovery.
 See [Native GitHub stacks](stacked-prs.md) for requirements and recovery.
 
+### Checking a macOS pane
+
+Run `amux agent health` or `amux doctor` **inside the affected pane**.
+Both check the current PATH for the session's managed `git` launcher and
+`gh` alias. The probe runs only the managed `gh api user --silent` and
+reports success, HTTP 401, timeout or another failure without showing the
+response. It exits nonzero on failure. A shell alias, an absolute path or
+a token override can change what individual commands use. This checks
+identity access only. It does not establish repository or push permissions.
+
+Host `amux doctor` checks host authentication and looks for missing session
+tools and startup files. It cannot see a running shell's PATH. If the wrappers
+are missing or shadowed, save work, run `amux daemon restart` on the host,
+reopen affected panes and repeat the check. Restarting can interrupt active
+turns. For HTTP 401 also check `gh auth status` in a host terminal.
+
 ### macOS shell startup
 
 Claude and Codex panes put the session tools first again after macOS
@@ -307,6 +323,10 @@ turn. Workgroup coordinators restart independently of their agents, and
 terminal/editor tabs remain running. For Codex App Server sessions, both the
 supervised server and its attached agent UI are replaced using the saved thread.
 The shortcut is configurable as `keys.restart-agent`.
+
+For optional staggered retries and recovery after interruptions, enable
+[interrupted work recovery](recovery.md). The following restart behavior
+applies by default.
 
 Restarts automatically continue work that was running. Claude Code and Codex
 PTY sessions receive a one-time continuation prompt when resuming an existing

@@ -1,0 +1,77 @@
+{
+  "type": "snapshot",
+  "entries": [
+    {
+      "decision": {
+        "question": "Start the rewrite now?",
+        "options": [
+          {
+            "label": "Start",
+            "description": "Create the workgroup"
+          },
+          {
+            "label": "Wait",
+            "description": "Keep the current module"
+          }
+        ],
+        "recommend": "Wait",
+        "free_text": true
+      },
+      "id": "d-eeeeeeeeee",
+      "kind": "decision_needed",
+      "state": "open",
+      "session_id": "wg1",
+      "workgroup": "wg1",
+      "title": "Rewrite billing?",
+      "body": "The old billing module blocks the migration.",
+      "created_at": 1795300000000,
+      "item_id": "it-0000000a",
+      "suggested_action": "new workgroup for the rewrite",
+      "prs": [
+        "acme/api#12"
+      ]
+    }
+  ],
+  "items": [
+    {
+      "decision": {
+        "question": "Start the rewrite now?",
+        "options": [
+          {
+            "label": "Start",
+            "description": "Create the workgroup"
+          },
+          {
+            "label": "Wait",
+            "description": "Keep the current module"
+          }
+        ],
+        "recommend": "Wait",
+        "free_text": true
+      },
+      "id": "it-0000000a",
+      "kind": "decision_needed",
+      "title": "Rewrite billing?",
+      "detail": "The old billing module blocks the migration.",
+      "prs": [
+        "acme/api#12"
+      ],
+      "suggested_action": "new workgroup for the rewrite",
+      "state": "open",
+      "source": "wg1",
+      "workgroup": "wg1",
+      "raised": 1,
+      "created": 1795300000000,
+      "updated": 1795300000000
+    }
+  ],
+  "summary": {
+    "buckets": {
+      "needs_you": 0,
+      "running": 0,
+      "waiting_review": 0,
+      "done": 0
+    },
+    "workgroups": null
+  }
+}

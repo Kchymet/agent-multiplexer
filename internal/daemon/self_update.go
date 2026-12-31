@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -35,6 +36,11 @@ type selfUpdateState struct {
 	safe    selfupdate.SafePoint
 	pending string // release installed/staged but not loaded
 	reason  string
+
+	// Owned by the self-update loop only.
+	blocked      bool
+	blockedSince time.Time
+	lastNotice   string
 	// restart is set when the daemon shut itself down to load an update; the
 	// process entrypoint then re-executes the (replaced) binary.
 	restart atomic.Bool
@@ -163,7 +169,9 @@ func (d *Daemon) selfUpdateTick(ctx context.Context, now time.Time) {
 	if due {
 		d.autoInstall(ctx, u, now)
 	}
+	d.selfUpdate.blocked = false
 	d.loadPendingAtSafePoint(ctx, u)
+	d.updateBlockerNotice(now)
 }
 
 // autoInstall checks the latest release and installs or stages it. It holds
@@ -273,6 +281,7 @@ func (d *Daemon) loadPendingAtSafePoint(ctx context.Context, u *selfupdate.Updat
 	}
 	ids, blocking := d.daemonRestartBlockers()
 	if !d.selfUpdate.safe.Observe(len(blocking)) {
+		d.selfUpdate.blocked = len(blocking) > 0
 		d.recordPending(u, pending, safePointReason(blocking))
 		return
 	}
@@ -281,9 +290,10 @@ func (d *Daemon) loadPendingAtSafePoint(ctx context.Context, u *selfupdate.Updat
 	// and the restart flag set below refuses steers from then on, so the
 	// restart journal captures every agent idle and each relaunches with its
 	// conversation.
-	release := d.admitSessions(ids...)
+	release := d.admitSessions(append(slices.Clone(ids), coldRecoveryAdmission)...)
 	defer release()
 	if again, blocking := d.daemonRestartBlockers(); len(blocking) > 0 || !sameMembers(ids, again) {
+		d.selfUpdate.blocked = true
 		d.selfUpdate.safe.Observe(1)
 		if len(blocking) == 0 {
 			blocking = []string{"the set of running agents changed"}

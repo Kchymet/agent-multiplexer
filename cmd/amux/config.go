@@ -77,6 +77,10 @@ func cmdConfig(args []string) error {
 			fmt.Println(onOff(on))
 			return nil
 		}
+		if args[1] == amuxcfg.ActionableDecisionsKey {
+			fmt.Println(onOff(amuxcfg.ResolveActionableDecisions()))
+			return nil
+		}
 		if args[1] == amuxcfg.QuestionHoldKey {
 			fmt.Println(onOff(amuxcfg.ResolveQuestionHold()))
 			return nil
@@ -138,6 +142,17 @@ func cmdConfig(args []string) error {
 				return err
 			}
 			fmt.Printf("%s = %s  (saved; %s)\n", args[1], args[2], harnessSettingHint(args[1]))
+			return nil
+		}
+		if args[1] == amuxcfg.ActionableDecisionsKey {
+			on, err := amuxcfg.ParseOnOff(args[1], args[2])
+			if err != nil {
+				return err
+			}
+			if err := amuxcfg.SetActionableDecisions(&on); err != nil {
+				return err
+			}
+			fmt.Printf("%s = %s  (saved; relaunch agents to refresh guidance)\n", args[1], onOff(on))
 			return nil
 		}
 		if args[1] == amuxcfg.QuestionHoldKey {
@@ -206,6 +221,13 @@ func cmdConfig(args []string) error {
 				return err
 			}
 			fmt.Printf("%s = %s  (default; %s)\n", args[1], harnessSettingLabel(args[1], ""), harnessSettingHint(args[1]))
+			return nil
+		}
+		if args[1] == amuxcfg.ActionableDecisionsKey {
+			if err := amuxcfg.SetActionableDecisions(nil); err != nil {
+				return err
+			}
+			fmt.Printf("%s = off  (default)\n", args[1])
 			return nil
 		}
 		if args[1] == amuxcfg.QuestionHoldKey {
@@ -301,6 +323,15 @@ func configList() error {
 		fmt.Printf("%s on  (default; %s=1 also disables)\n", amuxcfg.AutoUpdateKey, selfupdate.DisableEnv)
 	default:
 		fmt.Printf("%s %s  (saved)\n", amuxcfg.AutoUpdateKey, onOff(autoUpdate))
+	}
+	decisions, set, err := amuxcfg.ActionableDecisions()
+	switch {
+	case err != nil:
+		fmt.Printf("%s INVALID\n", amuxcfg.ActionableDecisionsKey)
+	case !set:
+		fmt.Printf("%s off  (default)\n", amuxcfg.ActionableDecisionsKey)
+	default:
+		fmt.Printf("%s %s  (saved)\n", amuxcfg.ActionableDecisionsKey, onOff(decisions))
 	}
 	hold, holdSet, holdErr := amuxcfg.QuestionHold()
 	switch {

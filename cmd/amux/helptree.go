@@ -1,6 +1,9 @@
 package main
 
-import "amux/internal/core"
+import (
+	"amux/internal/core"
+	"strings"
+)
 
 func agentSpec() *cmdSpec {
 	return &cmdSpec{
@@ -17,6 +20,7 @@ both sandboxes enabled. Discovery grants no cross-session write access. amux
 ls, amux send and amux do from a session are scoped the same way: to the session
 itself, or for a coordinator to its workgroup and current direct members.`,
 		Sub: []*cmdSpec{
+			{Name: "health", Summary: "check managed Git and GitHub CLI selection and authentication in this macOS pane"},
 			{Name: "status", Args: "<state>", Summary: "strictly report activity: idle | ready | waiting | running"},
 			{Name: "hook", Args: "<state>", Summary: "nondisruptive Claude-hook activity binding"},
 			{Name: "question", Args: "hold", Summary: "Claude-hook binding: hold an AskUserQuestion for an answer from any amux surface",
@@ -383,6 +387,7 @@ func configSpec() *cmdSpec {
                                         waiting goal (default on; read at daemon start)
   update.auto on|off                    automatic amux self-update (default on;
                                         AMUX_NO_AUTO_UPDATE=1 also disables)
+  questions.actionable_decisions on|off  require decision questions and prompt on selection (default off)
   questions.claude_hold on|off          hold Claude's AskUserQuestion so any amux surface
                                         can answer it (default on; released to the pane on
                                         input; off = answer in the pane)
@@ -813,4 +818,25 @@ below control a detached one.`,
 			{Name: "restart", Aliases: []string{"reload"}, Summary: "stop, then start: how a newly installed binary is loaded"},
 		},
 	}
+}
+
+func addDecisionHelp(root *cmdSpec) {
+	agent := root.child("agent")
+	const guidance = `For decision_needed, ask one exact --question. Give each --option as
+"label: what happens next" and --recommend a label. Use --free-text for
+an open question. Escalation preserves the question and choices.`
+	agent.Detail += "\n\n" + guidance
+	raise := agent.child("raise")
+	raise.Detail += "\n\n" + guidance
+	raise.Flags = append(raise.Flags,
+		flagSpec{Name: "question", Arg: "<text>", Usage: "the exact decision to make"},
+		flagSpec{Name: "option", Arg: "<label[: description]>", Repeat: true, Usage: "a choice and what happens next"},
+		flagSpec{Name: "recommend", Arg: "<label>", Usage: "preselect this option"},
+		flagSpec{Name: "free-text", Usage: "ask an open question without options"})
+	raise.Examples = append(raise.Examples, `amux agent raise --kind decision_needed --title "Site copy" --question "Publish the draft?" --option "Publish: deploy today" --option "Revise: hold for edits" --recommend Revise`)
+	answer := root.child("inbox").child("answer")
+	answer.Args = strings.Replace(answer.Args, "<entry>", "<entry|item>", 1)
+	answer.Detail += "\n\nIn a terminal, inbox show or inbox answer with just a decision entry or item ID opens its answer prompt."
+	action := root.child("do").child(core.ActionRaiseItem)
+	action.Fields = append(action.Fields, fieldSpec{Name: core.ItemDecisionField, Arg: "<json>", Usage: "decision question, options, recommend and free_text"})
 }

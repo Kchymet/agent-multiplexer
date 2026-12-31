@@ -13,6 +13,20 @@ import (
 // answer it structurally, releasing it to the pane on demand. On by default.
 // The daemon re-reads it for every question, so a change applies at once.
 const QuestionHoldKey = "questions.claude_hold"
+const ActionableDecisionsKey = "questions.actionable_decisions"
+
+// ActionableDecisions is the persisted opt-in, independent of Claude holds.
+func ActionableDecisions() (bool, bool, error) { return questionSwitch("actionable_decisions") }
+
+// ResolveActionableDecisions fails closed on missing or malformed settings.
+func ResolveActionableDecisions() bool {
+	value, set, err := ActionableDecisions()
+	return err == nil && set && value
+}
+
+func SetActionableDecisions(value *bool) error {
+	return setQuestionSwitch("actionable_decisions", value)
+}
 
 func questionsSection(top map[string]json.RawMessage) (map[string]json.RawMessage, error) {
 	if b, ok := top["questions"]; ok {
@@ -22,7 +36,9 @@ func questionsSection(top map[string]json.RawMessage) (map[string]json.RawMessag
 }
 
 // QuestionHold returns the saved switch, or set=false when unconfigured.
-func QuestionHold() (value, set bool, err error) {
+func QuestionHold() (bool, bool, error) { return questionSwitch("claude_hold") }
+
+func questionSwitch(name string) (value, set bool, err error) {
 	top, err := Read()
 	if err != nil {
 		return false, false, err
@@ -31,12 +47,12 @@ func QuestionHold() (value, set bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	b, ok := sec["claude_hold"]
+	b, ok := sec[name]
 	if !ok {
 		return false, false, nil
 	}
 	if err := json.Unmarshal(b, &value); err != nil {
-		return false, false, fmt.Errorf("%s: %s must be true or false", core.ConfigPath(), QuestionHoldKey)
+		return false, false, fmt.Errorf("%s: %s must be true or false", core.ConfigPath(), "questions."+name)
 	}
 	return value, true, nil
 }
@@ -49,7 +65,9 @@ func ResolveQuestionHold() bool {
 }
 
 // SetQuestionHold saves the switch; nil unsets it (back to on).
-func SetQuestionHold(value *bool) error {
+func SetQuestionHold(value *bool) error { return setQuestionSwitch("claude_hold", value) }
+
+func setQuestionSwitch(name string, value *bool) error {
 	top, err := Read()
 	if err != nil {
 		return err
@@ -59,9 +77,9 @@ func SetQuestionHold(value *bool) error {
 		return err
 	}
 	if value == nil {
-		delete(sec, "claude_hold")
+		delete(sec, name)
 	} else {
-		sec["claude_hold"], _ = json.Marshal(*value)
+		sec[name], _ = json.Marshal(*value)
 	}
 	if len(sec) == 0 {
 		delete(top, "questions")

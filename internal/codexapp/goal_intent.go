@@ -88,7 +88,7 @@ func (s *Supervisor) persistGoalIntentLocked() {
 		return
 	}
 	gi := goalIntent{ThreadID: s.threadID}
-	if s.goal != nil && s.goal.Status == GoalActive {
+	if s.goal != nil && (s.goal.Status == GoalActive || (s.goal.Status == GoalPaused && s.pendingRecovery == s.goal.key())) {
 		gi.ActiveGoalKey = s.goal.key()
 	}
 	if s.intentWritten && s.intent == gi {

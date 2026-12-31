@@ -1259,7 +1259,19 @@ entries and the active global-inbox items.
   - `question`: `questions[]`, each `{header, question, options[{label, description}], multi_select}`.
   - `permission`: `tool`, `action`, `request_id`, `runtime_generation` (a
     string; echo it back unchanged).
-  - `decision_needed`: `item_id`, `suggested_action`, `prs`, `links`.
+  - `decision_needed` includes `item_id`, `suggested_action`, `prs`, `links`.
+    Only when the host opts in with `amux config set questions.actionable_decisions on`
+    do the entry and item carry structured decisions. The default keeps the
+    original queue-v1 shape, including after rollback. See the
+    [opt-in fixtures](direct/fixtures/decisions-v1/queue-response.json).
+    Both the entry and item may carry `decision` with `question`, optional
+    `options` (each has a `label` and optional `description`), optional
+    `recommend` (a label) and `free_text: true`. Open the picker on selection.
+    Show the question above context and review links. Mark and preselect the
+    recommendation, allow custom text and wait for explicit submission.
+    Send the label or written response as `answer` against the displayed
+    entry ID. A repeat raise changes that ID. Refresh a stale form before
+    asking again. Older decisions use the title and a text box.
 - **Ids are deterministic.** The prefix carries the kind (`q-`, `p-`, `g-`,
   `d-`). An answered or stale question leaves the list rather than changing
   state.

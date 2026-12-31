@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"amux/internal/core"
+	"amux/internal/items"
 	"github.com/kchymet/agent-multiplexer/harnessproto"
 )
 
@@ -56,8 +57,9 @@ type Question struct {
 
 // Entry is one pending question for the user.
 type Entry struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
+	Decision *items.Decision `json:"decision,omitempty"`
+	ID       string          `json:"id"`
+	Kind     string          `json:"kind"`
 	// Session is the asking session; Workgroup its workgroup root ("" outside
 	// one); SessionTitle its display name.
 	Session      string `json:"session"`
@@ -379,11 +381,12 @@ func Summarize(rows []core.Session, entries []Entry) Summary {
 // Overview is the queue read (core.QueryQueue): the entries, their counts, the
 // global inbox counts and the workgroup summary.
 type Overview struct {
-	Deliveries []Delivery  `json:"deliveries,omitempty"`
-	Entries    []Entry     `json:"entries"`
-	Counts     Counts      `json:"counts"`
-	Inbox      InboxCounts `json:"inbox"`
-	Summary    Summary     `json:"summary"`
+	ActionableDecisions bool        `json:"actionableDecisions,omitempty"`
+	Deliveries          []Delivery  `json:"deliveries,omitempty"`
+	Entries             []Entry     `json:"entries"`
+	Counts              Counts      `json:"counts"`
+	Inbox               InboxCounts `json:"inbox"`
+	Summary             Summary     `json:"summary"`
 	// Items is every active global inbox item, every kind (InboxItem); Inbox
 	// is counted from it. ItemsTruncated is set, with an Errors note, only
 	// when a bounded (session RPC) read could not hold them all.

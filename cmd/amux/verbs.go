@@ -206,6 +206,9 @@ func renderLs(w io.Writer, sessions []core.Session, all bool, grants map[string]
 		if s.Archived {
 			st += " [archived]"
 		}
+		if s.Recovery != "" {
+			st += " · " + s.Recovery
+		}
 		return st
 	}
 	for _, r := range roots {

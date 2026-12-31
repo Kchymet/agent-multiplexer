@@ -83,6 +83,13 @@ func (d *DB) SaveAnswer(a Answer, decision *items.Item, note string) error {
 	})
 }
 
+// AnswerPending includes deferred retries whose deadline has not arrived.
+func (d *DB) AnswerPending(target string) (bool, error) {
+	var pending bool
+	err := d.sql.QueryRow("SELECT EXISTS(SELECT 1 FROM inbox_answers WHERE target=? AND state IN ('pending','fenced'))", target).Scan(&pending)
+	return pending, err
+}
+
 // AnswerHeads includes interrupted writes. Only the daemon holding the
 // singleton lock may process heads, and it excludes its in-flight targets.
 func (d *DB) AnswerHeads(now int64) ([]Answer, error) {

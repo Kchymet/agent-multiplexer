@@ -84,6 +84,7 @@ type Config struct {
 	// established as its native goal (see goals.go). The launcher must have
 	// enabled the goals feature for this server (codexcfg.NativeGoals).
 	Goals             bool
+	ScheduledRecovery bool          // daemon owns the continuation and retry budget
 	InitialPrompt     string        // submitted only when the handshake creates a fresh thread
 	ApprovalPolicy    string        // "" ⇒ defaultApprovalPolicy
 	ApprovalsReviewer string        // "" ⇒ defaultApprovalsReviewer ("Approve for me")
@@ -169,11 +170,12 @@ type Supervisor struct {
 	logW   io.WriteCloser // EventLogPath sink, opened lazily on first emit
 	logErr bool           // a prior log write failed; stop retrying (never fatal)
 
-	resumable    bool // a rollout exists; native attach and later resume are safe
-	goal         *threadGoal
-	goalObserved bool
-	goalRevision uint64
-	restartWork  *RestartWork // frozen before shutdown clears active-turn state
+	resumable       bool // a rollout exists; native attach and later resume are safe
+	goal            *threadGoal
+	goalObserved    bool
+	goalRevision    uint64
+	pendingRecovery string       // matching native goal awaiting scheduler admission
+	restartWork     *RestartWork // frozen before shutdown clears active-turn state
 	// intentReady gates the durable goal-intent record: false from startup and
 	// from the start of a reconnect until restoreGoal has decided, so the
 	// resumed thread's own snapshot (possibly a pause amux never saw) cannot
@@ -605,6 +607,9 @@ func (s *Supervisor) handshake(ctx context.Context) error {
 	id := threadIDFromResult(res)
 	if id == "" && resumed {
 		id = s.cfg.ResumeThreadID // resumed onto the pinned id even if the server echoed nothing
+	}
+	if s.cfg.ScheduledRecovery && resumed && id != s.cfg.ResumeThreadID {
+		return errors.New("codexapp: resumed a different thread")
 	}
 	if id == "" {
 		return errors.New("codexapp: no thread id from handshake")

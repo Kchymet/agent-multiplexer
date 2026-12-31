@@ -65,8 +65,9 @@ func (r restartRecord) apply(spec *panespec.LaunchSpec) *codexapp.RestartWork {
 // stopped coordinator passes no goal resume: the prompt it carries is the turn,
 // and the prompt hook makes it the goal.
 type startIntent struct {
-	record     *restartRecord
-	resumeGoal bool
+	recoveryPrompt, thread string
+	record                 *restartRecord
+	resumeGoal             bool
 }
 
 // restartIntent folds the host's restart evidence into one launch: the journal
@@ -88,6 +89,9 @@ type startIntent struct {
 // reach its prompt hook as an ordinary user task and replace the goal with the
 // words "this session was restarted".
 func (d *Daemon) restartIntent(intent startIntent, spec *panespec.LaunchSpec) *codexapp.RestartWork {
+	if d.managedRecovery(spec.Session) {
+		return d.scheduledRestartIntent(intent, spec)
+	}
 	var work *codexapp.RestartWork
 	if intent.record != nil {
 		work = intent.record.apply(spec)
@@ -113,6 +117,33 @@ func (d *Daemon) restartIntent(intent startIntent, spec *panespec.LaunchSpec) *c
 	}
 	spec.ResumeWork = true
 	return work
+}
+
+// scheduledRestartIntent restores the conversation immediately. For workgroups the
+// scheduler owns submission, including legacy journals. Codex keeps native
+// ownership of its matching goal, so never also send a task continuation.
+func (d *Daemon) scheduledRestartIntent(intent startIntent, spec *panespec.LaunchSpec) *codexapp.RestartWork {
+	s := spec.Session
+	if s.Archived || !d.recoveryEnabled(s) {
+		return nil
+	}
+	if intent.recoveryPrompt != "" {
+		spec.ResumeWork = true
+		spec.ResumePrompt = intent.recoveryPrompt
+		return nil
+	}
+	var work *codexapp.RestartWork
+	if intent.record != nil {
+		work = intent.record.apply(spec)
+	}
+	spec.ResumeWork = false
+	if intent.resumeGoal {
+		d.stageRestart(s, intent.record)
+	}
+	if work != nil && work.GoalKey != "" {
+		return work
+	}
+	return nil
 }
 
 // readHookGoal reads a Claude coordinator's goal file through its pinned

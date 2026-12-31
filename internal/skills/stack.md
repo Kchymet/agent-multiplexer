@@ -5,7 +5,9 @@ pushes. Require gh >= 2.90, Git >= 2.36 and `gh stack --help` (host install
 `gh extension install github/gh-stack`). Check repository support with
 `amux doctor` on the host or `gh api "repos/$REPO/stacks?per_page=1"`.
 Unknown access or missing support blocks stacking. Exit 9 means disabled.
-Stop and raise to the maintainer with `amux agent raise --kind decision_needed --title "Enable stacks for $REPO"`.
+Stop and raise a `decision_needed` item to the maintainer with `amux agent raise`.
+Follow the workspace guide's decision format and ask whether to enable
+stacked PRs for the affected repository.
 No manual fallback. NEVER run `gh stack merge` or enable auto-merge.
 NEVER use TTY-only `gh stack modify` or `gh stack switch`. Never eval
 `--print-path` output. Use explicit targets and non-TTY stdin/stdout.

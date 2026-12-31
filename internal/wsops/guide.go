@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"amux/internal/agent"
+	"amux/internal/amuxcfg"
 	"amux/internal/claudegoal"
 	"amux/internal/core"
 	"amux/internal/hostprep"
@@ -150,13 +151,26 @@ End every turn's final message with your PR's URL and state: draft or ready, CI
 changes requested / awaiting review). Your coordinator tracks your PR from that
 report and its own checks.
 
-`+raiseItemsSection, repos, s.Branch)
+`+raiseItemsSection(), repos, s.Branch)
 }
 
-// raiseItemsSection teaches a session to emit upward signals as structured
-// items (internal/items) rather than prose in its final message. Members raise
-// to their coordinator; everyone else's reach the global inbox.
-const raiseItemsSection = `## Raise follow-ups as items
+// decisionGuidance is shared by both harness templates at launch.
+func decisionGuidance() string {
+	if !amuxcfg.ResolveActionableDecisions() {
+		return ""
+	}
+	return `For decision_needed, state the exact --question, give each --option as
+"label: what happens after this choice" and --recommend one label. Link the
+PR or files to review. Use --free-text when only a written answer makes sense.
+For example, ask --question "Publish the draft?" --option "Publish: deploy today"
+--option "Revise: wait for edits" --recommend Revise. Escalation preserves
+the question and choices. Relay an escalated answer to the raising member.
+
+`
+}
+
+func raiseItemsSection() string {
+	return `## Raise follow-ups as items
 When you finish a turn or your work and something should be acted on or known
 upstream — a **follow-up** worth doing, **outstanding** work you did not finish,
 a **decision** you need, a **risk**, or something you deliberately left out of
@@ -166,7 +180,7 @@ scope (**fyi**) — raise it as a structured item; do not bury it in prose:
       --title "<one line>" [--detail "<context>"] [--pr <repo#n>] [--link <url>] \
       [--suggest "<the next step you recommend>"]
 
-A workgroup member's item goes to its coordinator, anyone else's to the
+` + decisionGuidance() + `A workgroup member's item goes to its coordinator, anyone else's to the
 global inbox (the cross-workgroup inbox the user works from), and amux wakes the recipient with it — no message
 or polling of your own. Raise one item per distinct thing. Raising the same kind
 and title again while it is open updates that item instead of adding a
@@ -176,6 +190,7 @@ what you raised and its state; ` + "`amux agent items done <id>`" + ` or
 applies. Name the item ids in your final message; the message alone is not the
 record. Raise nothing when there is nothing to raise.
 `
+}
 
 // Sections shared by every guide.
 const (
@@ -476,7 +491,7 @@ Keep repository notes here. All implementation work belongs to normal workgroups
   your own management context remain available through authenticated commands.
 
 `, home.Repo, home.Repo, source, home.Dir, guideRegenNote, home.Repo)
-	b.WriteString(raiseItemsSection)
+	b.WriteString(raiseItemsSection())
 	b.WriteString("\n")
 	b.WriteString(configHomeSection)
 	return b.String()
@@ -632,7 +647,7 @@ func itemsTriageSection(root store.Session) string {
 Members raise structured items to you with ` + "`amux agent raise`" + `: follow-ups,
 outstanding work, decisions they need, risks, deliberately out-of-scope notes.
 amux wakes you with an "Items raised" notice listing them (no polling).
-` + "`amux agent items`" + ` lists your inbox and your workgroup's items (` + "`--inbox`" + `
+` + decisionGuidance() + "`amux agent items`" + ` lists your inbox and your workgroup's items (` + "`--inbox`" + `
 for only what you hold, ` + "`--all`" + ` to include closed ones);
 ` + "`amux agent items show <id>`" + ` prints one with its detail and history.
 - **Resolve what you can.** Dispatch the follow-up (re-prompt the member or add

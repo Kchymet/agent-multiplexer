@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"errors"
 	"log"
 	"os"
 	"time"
 
 	"amux/internal/cfghome"
 	"amux/internal/codexcfg"
+	"amux/internal/continuation"
 	"amux/internal/core"
 	"amux/internal/engine"
 	"amux/internal/hostprep"
@@ -133,6 +135,9 @@ func (h codexHarness) PlanLaunch(req LaunchRequest) (LaunchDecision, error) {
 		} else if ok {
 			core.ClearNotice(s.ClaudeID)
 			return LaunchDecision{Dir: req.Dir, Extra: resumedExtra(req, "resume", s.ClaudeID)}, nil
+		}
+		if continuation.IsPrompt(req.ResumePrompt) {
+			return LaunchDecision{}, errors.New("cannot recover a missing pinned conversation")
 		}
 		warnResumeFailed(req)
 	}

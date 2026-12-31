@@ -25,12 +25,14 @@ func queueFixtureFiles(t *testing.T) map[string][]byte {
 	rows := queueRows()
 	v := queueView{entries: []QueueEntry{}, items: []InboxItem{}, rows: rows, byID: indexRows(rows)}
 	for _, e := range queueEntries() {
+		e.Decision = nil // Frozen pre-opt-in wire shape.
 		if sourceVisible(g, e.Session, e.Workgroup, v.byID) {
 			v.raw = append(v.raw, e)
 			v.entries = append(v.entries, projectEntry(e))
 		}
 	}
 	for _, it := range queueItems() {
+		it.Decision = nil
 		if sourceVisible(g, it.Source, it.Workgroup, v.byID) {
 			v.items = append(v.items, projectItem(it))
 		}
@@ -71,19 +73,43 @@ func queueFixtureFiles(t *testing.T) map[string][]byte {
 }
 
 func TestQueueFixtures(t *testing.T) {
-	want := queueFixtureFiles(t)
+	checkQueueFixtures(t, queueFixtureDir, queueFixtureFiles(t))
+}
+
+func TestDecisionFixtures(t *testing.T) {
+	var entries []QueueEntry
+	var inbox []InboxItem
+	for _, e := range queueEntries() {
+		if e.Kind == queue.KindDecision {
+			entries = append(entries, projectEntry(e))
+		}
+	}
+	for _, it := range queueItems() {
+		if it.Decision != nil {
+			inbox = append(inbox, projectItem(it))
+		}
+	}
+	js := func(v any) []byte { return append(mustIndent(t, v), '\n') }
+	checkQueueFixtures(t, "../../docs/direct/fixtures/decisions-v1", map[string][]byte{
+		"queue-response.json":       js(QueueResponse{ServerID: fixtureIdentity(t).ServerID, Entries: entries, Items: inbox}),
+		"queue-watch-snapshot.json": js(QueueWatchSnapshot{Type: "snapshot", Entries: entries, Items: inbox}),
+	})
+}
+
+func checkQueueFixtures(t *testing.T, dir string, want map[string][]byte) {
+	t.Helper()
 	want["SHA256SUMS"] = sums(want)
 	if os.Getenv("UPDATE_DIRECT_FIXTURES") == "1" {
-		if err := os.MkdirAll(queueFixtureDir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		for n, b := range want {
-			if err := os.WriteFile(filepath.Join(queueFixtureDir, n), b, 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, n), b, 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	entries, err := os.ReadDir(queueFixtureDir)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("missing queue fixtures (regenerate with UPDATE_DIRECT_FIXTURES=1): %v", err)
 	}
@@ -91,7 +117,7 @@ func TestQueueFixtures(t *testing.T) {
 		t.Errorf("queue fixture dir has %d files, contract has %d", len(entries), len(want))
 	}
 	for n, b := range want {
-		got, err := os.ReadFile(filepath.Join(queueFixtureDir, n))
+		got, err := os.ReadFile(filepath.Join(dir, n))
 		if err != nil || !bytes.Equal(got, b) {
 			t.Errorf("%s drifted from the wire types: %v", n, err)
 		}

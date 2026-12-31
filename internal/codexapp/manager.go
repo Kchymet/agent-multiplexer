@@ -196,9 +196,10 @@ func (m *Manager) SetModel(sessionID, model string) {
 type LaunchOptions struct {
 	// Sandbox is selected by the protected launcher. Empty retains the default.
 	// This does not change approvals or their reviewer.
-	Sandbox     string
-	RestartWork *RestartWork
-	Goals       bool // goal session: observed user tasks become the native goal
+	Sandbox           string
+	RestartWork       *RestartWork
+	ScheduledRecovery bool
+	Goals             bool // goal session: observed user tasks become the native goal
 }
 
 // Ensure returns the supervisor for a session, starting one if none is live. It
@@ -298,6 +299,7 @@ func (m *Manager) Ensure(ctx context.Context, sessionID, dir string, env, wrappe
 		cfg.Sandbox = launch[0].Sandbox
 		cfg.RestartWork = launch[0].RestartWork
 		cfg.Goals = launch[0].Goals
+		cfg.ScheduledRecovery = launch[0].ScheduledRecovery
 	}
 
 	sup := New(cfg)
@@ -392,6 +394,18 @@ func resumeThreadFor(sessionID, legacyThreadID string) string {
 		// Current identity, known not-yet-run — start fresh to avoid a doomed resume.
 		return ""
 	}
+}
+
+// ResumeThread returns the exact thread Ensure would resume.
+func ResumeThread(sessionID, legacy string) string { return resumeThreadFor(sessionID, legacy) }
+
+// ActiveGoalKey reads only the matching durable pre-disconnect observation.
+func ActiveGoalKey(sessionID, thread string) string {
+	g, ok := loadGoalIntent(GoalIntentPathFor(sessionID))
+	if !ok || g.ThreadID != thread {
+		return ""
+	}
+	return g.ActiveGoalKey
 }
 
 // CanResume reports whether the next launch of sessionID would resume an

@@ -30,6 +30,9 @@ import (
 // missing, a known component contract is incompatible, or an unexpected daemon
 // probe/query error leaves runtime state unknown.
 func cmdDoctor() error {
+	if runtime.GOOS == "darwin" && sessionContextRestricted() {
+		return paneHealth()
+	}
 	ctx := context.Background()
 	fmt.Print("amux doctor\n\n")
 
@@ -125,7 +128,14 @@ func cmdDoctor() error {
 			}
 			fmt.Printf("      %s\n", detail)
 			if d.bin == "gh" {
-				if gh.Authed(ctx) {
+				if runtime.GOOS == "darwin" {
+					status, ok := githubHealth(ctx, path)
+					if !ok {
+						fmt.Printf("      ⚠ %s. After fixing host authentication, rerun amux agent health in the pane. %s\n", status, paneRemedy)
+					} else {
+						fmt.Println("     ", status)
+					}
+				} else if gh.Authed(ctx) {
 					fmt.Printf("      authenticated\n")
 				} else {
 					fmt.Printf("      not authenticated — run: gh auth login\n")
@@ -169,6 +179,14 @@ func cmdDoctor() error {
 		agents := 0
 		for _, wg := range roots {
 			agents += len(wg.Agents)
+			if runtime.GOOS == "darwin" {
+				checkPublishedTools(wg.ID)
+				for _, a := range wg.Agents {
+					if !a.Archived {
+						checkPublishedTools(a.ID)
+					}
+				}
+			}
 		}
 		fmt.Printf("  ✓ database  %s\n", core.DBPath())
 		fmt.Printf("              %d repos · %d workgroups · %d agents\n", len(repos), len(roots), agents)

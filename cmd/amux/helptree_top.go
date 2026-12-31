@@ -1,6 +1,9 @@
 package main
 
-import "amux/internal/vtdemo"
+import (
+	"amux/internal/amuxcfg"
+	"amux/internal/vtdemo"
+)
 
 // buildCLITree is the CLI's single source of truth: every command, subcommand,
 // flag, `amux do` action and field, with what it means and how to call it. The
@@ -19,7 +22,7 @@ import "amux/internal/vtdemo"
 // Examples. A command parsed by a flag.FlagSet sets FlagSet and calls
 // parseCmdFlags with its path, which refuses a flag missing from here.
 func buildCLITree() *cmdSpec {
-	return &cmdSpec{
+	root := &cmdSpec{
 		Name:    "amux",
 		Summary: "Gwyn by Gwynlith — AI-native terminal control plane",
 		Flags: []flagSpec{
@@ -75,7 +78,9 @@ puts it back.`,
 				Summary: "health check: versions, compatibility, dependencies and runtime",
 				Detail: `Reports the CLI, daemon and database versions and their compatibility, the
 dependencies amux launches, saved settings versus environment overrides, the
-Harness cloud connection (amux cloud) and the device listener (amux device).`,
+Harness cloud connection (amux cloud) and the device listener (amux device).
+Inside a macOS session, checks this pane's Git and GitHub CLI selection and
+GitHub authentication, just like amux agent health.`,
 			},
 			{
 				Name: "update", Group: groupManage, Args: "[--check] [--force] [--restart-daemon]", run: cmdUpdate,
@@ -174,6 +179,10 @@ target it moves into a new workgroup of its own limited to its repos.`,
 			{Name: "name", Hidden: true, Args: "<display name>", run: cmdName, Summary: "deprecated alias of amux agent name"},
 		},
 	}
+	if amuxcfg.ResolveActionableDecisions() {
+		addDecisionHelp(root)
+	}
+	return root
 }
 
 // Top-level groups: where the short top-level page lists a command.

@@ -120,6 +120,19 @@ report a pending update and why it is waiting, naming the agents that hold it
 back (for example `waiting for 1 running agent(s) to be idle between turns
 (a1b2c3: mid-turn or waiting on a permission prompt)`).
 
+### Optional blocked-update inbox notice
+
+Set `AMUX_UPDATE_BLOCKED_INBOX=1` in the daemon's launch environment to opt in.
+The default is off. After 30 minutes of consecutive blocked self-update polls,
+one global inbox item shows the pending release and the current blockers.
+Changed blockers refresh that item silently. Dismissal suppresses further
+notices for that release. An enabled daemon closes the item when it observes
+no pending update. The timer starts over after daemon startup.
+
+The notice sends no wake or prompt and changes no restart behavior. Save work
+and close open editors and terminals before choosing `amux daemon restart`
+on the host. A manual restart can interrupt active turns.
+
 ### Automatic updates
 
 On by default. A release daemon checks at most every 6 hours (measured from the
