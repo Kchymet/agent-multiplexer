@@ -36,6 +36,8 @@ jobs:
         run: .github/ci-scope.sh "$BASE" "$HEAD" >> "$GITHUB_OUTPUT"
       - name: classifier behaviour tests
         run: bash .github/ci-scope_test.sh
+      - name: required-check behaviour tests
+        run: bash .github/ci-required_test.sh
 
   build-test:
     needs: changes
@@ -284,3 +286,25 @@ jobs:
             -run '^TestSeatbeltCodex' -count=1 -timeout=60s -v
       - name: cross compile supported targets
         run: make cross
+
+  # The one check branch protection requires (GSR-058). It always runs, on
+  # every PR whatever paths changed, and passes only when the classifier
+  # succeeded and every job above succeeded, or was skipped because the
+  # classifier proved the change documentation only. A failed, cancelled or
+  # unexpectedly skipped job fails it. Add every new job to `needs`:
+  # .github/ci-required_test.sh checks that it lists them all.
+  required:
+    name: required
+    needs: [changes, build-test, namespace-runtime, seatbelt-runtime]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: aggregate job results
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: bash .github/ci-required.sh
