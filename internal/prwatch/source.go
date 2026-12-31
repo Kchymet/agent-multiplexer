@@ -28,7 +28,7 @@ type Source struct {
 // SourceConfig wires a Source. Run is required.
 type SourceConfig struct {
 	// Observe receives local observations, including unchanged checks. Head never enters the wire summary.
-	Observe  func(enrich.ScopeSession, harnessproto.SessionPR, string, time.Time)
+	Observe  func(enrich.ScopeSession, harnessproto.SessionPR, Revision, time.Time)
 	Run      Runner
 	Interval time.Duration // default DefaultInterval
 	// Notify enables user notification kinds (Notify* values) on Change;
@@ -145,7 +145,7 @@ func (s *Source) Poll(ctx context.Context, scope enrich.Scope, prev map[string][
 		}
 		return keys[i].prefix+keys[i].head < keys[j].prefix+keys[j].head
 	})
-	heads := map[string]string{}
+	heads := map[string]Revision{}
 	open := map[string][]harnessproto.SessionPR{} // by repo
 	failed := map[string]bool{}                   // repos whose listing failed this tick
 	var firstErr error
@@ -192,7 +192,7 @@ func (s *Source) Poll(ctx context.Context, scope enrich.Scope, prev map[string][
 }
 
 // observe folds this tick's observation into one member's records.
-func (s *Source) observe(ctx context.Context, m enrich.ScopeSession, prevItems []enrich.Entry, open map[string][]harnessproto.SessionPR, failed map[string]bool, now time.Time, heads map[string]string) ([]enrich.Entry, []enrich.Change) {
+func (s *Source) observe(ctx context.Context, m enrich.ScopeSession, prevItems []enrich.Entry, open map[string][]harnessproto.SessionPR, failed map[string]bool, now time.Time, heads map[string]Revision) ([]enrich.Entry, []enrich.Change) {
 	type prevRec struct {
 		rec  record
 		item enrich.Entry

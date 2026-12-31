@@ -31,6 +31,8 @@ deleting up to 4096 expired rows per pass. Increasing retention cannot
 reimport facts below that floor. Existing operational records retain their
 own lifetime. Metrics share the registry's access controls and backups.
 
+See [owner and service delivery](dora.md) for `amux metrics --dora` and the local evidence API.
+
 ## Reading the numbers
 
 Every report is partial. Counts mean events observed, including zero

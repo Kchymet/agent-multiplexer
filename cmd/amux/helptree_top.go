@@ -74,8 +74,10 @@ puts it back.`,
 			configSpec(),
 			daemonSpec(),
 			{
-				Name: "metrics", Group: groupManage, Args: "[--agent ID | --workgroup ID] [--json]", Summary: "local project metrics for this host store (partial observations)", run: cmdMetrics,
+				Name: "metrics", Group: groupManage, Args: "[--agent ID | --workgroup ID | --dora [--follow-up-days N]] [--json]", Summary: "local project metrics for this host store (partial observations)", run: cmdMetrics,
 				Detail: `Show retained local observations for this store. Use --json for versioned output.
+Use --dora for owner and service delivery. The rolling failure window defaults to 7 days.
+--follow-up-days overrides service and owner windows for this report only.
 Only the local host can read metrics. Missing evidence is shown as ? or null.`,
 			},
 			{Name: "doctor", Group: groupManage, run: func([]string) error { return cmdDoctor() },
