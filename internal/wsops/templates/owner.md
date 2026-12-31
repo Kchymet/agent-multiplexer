@@ -9,7 +9,7 @@ Keep service ID, group, accountable people, decisions, SLOs, runbooks, alerts, d
 Obtain the authenticated host's lifecycle show snapshot through an approved channel. Check your service and group and the exact action revision. Withhold signoff and raise gaps. Approve only the action actually reviewed using
 `amux agent accept-handoff <project> <group> <service> <spec|pr|handoff> <action-revision>`.
 
-- spec — lightweight asynchronous agreement on the proposed boundary impact. Can precede PR creation.
+- spec — lightweight asynchronous agreement on the proposed boundary impact. Can precede PR creation. Explicit host tier `none` skips only this action. Routine boundary changes still require a good PR, updated docs, PR approval and handoff.
 - pr — exact PRs and reviewed head SHAs. Apply ordinary independent review as well.
 - handoff — accept both artifacts and changes. Verify merged commits, tests, merged KB docs, both intact decision views, linked attribution and rationale, runbooks, alerts, dashboards, rollback and transferred follow-ups.
 

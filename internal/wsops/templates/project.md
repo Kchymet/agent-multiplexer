@@ -2,9 +2,9 @@
 
 Own the outcome and design of this flow. Maintain evolving requirements, design, plan, code and tests with an explicit definition of done (DoD). Revisit any part as evidence changes. Delegate repository work to granted members. Only change management follows PR → CI → merge → pipeline. Do not deploy directly.
 
-Use published APIs, modules, pipelines and docs independently. Client use requires no provider setup, collaboration, approval or handoff. Editing a published API is a contract change. For changes to another service’s internals, contract, operational posture or a new resource its owner will run, seek lightweight asynchronous approval of the affected boundary proposal, then exact PR heads, then clean handoff. The flow runner retains design authority. No blanket owner design veto.
+Use published APIs, modules, pipelines and docs independently. Client use requires no provider setup, collaboration, approval or handoff. Editing a published API is a contract change. For changes to another service’s internals, contract, operational posture or a new resource its owner will run, obtain approval of exact PR heads and clean handoff. Seek lightweight asynchronous proposal approval first unless the host explicitly attests routine tier `none`. The flow runner retains design authority. No blanket owner design veto.
 
-Routine local reversible work needs a good PR with docs, no proposal or spec receipt. Choose one page for bounded work needing alignment. Escalate large blast radius, cross-service impact, irreversibility or new surfaces to the maintainer and affected owners. Use one unified document for larger work.
+Routine reversible work needs a good PR with docs. Tier `none` skips only the spec receipt for a changed boundary. Changing tier invalidates previous approvals. Choose one page for bounded work needing alignment. Escalate large blast radius, cross-service impact, irreversibility or new surfaces to the maintainer and affected owners. Use one unified document for larger work.
 
 ### Lightweight one-page template
 

@@ -20,7 +20,7 @@ Use a separate durable workgroup for each owner or its supervising team. A membe
 
 See the [curated decisions and complete append-only log](lifecycle-decisions.md), especially [LC-002](lifecycle-decisions.md#lc-002). This is a provisional Team Topologies mapping. A living project approximates a stream-aligned team following its own flow. [LC-004](lifecycle-decisions.md#lc-004) makes most owners flow-aligned. Ownership means maintaining, evolving, operating and running the service with DORA accountability. An owner publishes interfaces, support expectations and a KB. Design belongs to whoever runs the flow. An owner has no general design veto. A reviewer provides enabling support and guardrails. Types describe work, without granting authority.
 
-Owners may run their own flows, especially isolated internal changes, without creating a project. Update the service KB directly through ordinary reviewed PRs. No self-handoff or routine proposal is required. Preserve independent review. For changes across boundaries, limit asynchronous proposal and PR approval to the changed boundary and transfer responsibilities cleanly.
+Owners may run their own flows, especially isolated internal changes, without creating a project. Update the service KB directly through ordinary reviewed PRs. No self-handoff or routine proposal is required. Preserve independent review. For changes across boundaries, limit any proposal and PR approval to the changed boundary and transfer responsibilities cleanly.
 
 **X-as-a-service is the default interaction.** Using a published API, module, pipeline or documentation needs no provider permission, collaboration, review or handoff. Normal repository permissions and change management still apply to the consumer’s own work. Editing the API definition, module internals, pipeline implementation or operational policy can change the provider boundary. A shared repository is neither evidence of impact nor a reason to involve every owner.
 
@@ -36,8 +36,8 @@ Owners may run their own flows, especially isolated internal changes, without cr
 
 1. Grants bound permissible scope. The trusted host attests a complete change manifest at exact commits, including additions, deletions, edits and old/new rename paths. Check normalized paths, repo membership and completeness. Never accept an owner list from the project. Enforce an explicit use-only declaration iff the derived change set is empty.
 2. Registry rules distinguish consumption paths from internal and contract changes. Resolve by repo and last matching glob. Declare creation and operational posture impacts by stable service and group. Validate assignments against the registry. A published-use rule needs no active owner. Reject unresolvable changes. Preserve every affected pair across different paths, repos and rename sides.
-3. For each affected pair, obtain lightweight asynchronous approval of the exact proposal/spec, then approval of the exact PR heads and clean handoff covering both artifacts and changes. Keep these actions distinct. A proposal may be brief, even for a cross-boundary change. Escalate depth by risk. Never infer approval from an advisory answer, generic PR state or another service’s receipt.
-4. Bind the manifest, registry version, artifact commits, spec revision, PR references and head SHAs, operational additions, KB evidence and decision log position to fresh revisions. Authenticate the current assigned owner at approval and revalidate at use. Invalidate affected receipts on change, including a changed head or registry. Host attestation is the source for external changes until verified Git event ingestion exists. Withdraw before edits.
+3. For each affected pair require approval of exact PR heads and clean handoff covering both artifacts and changes. Also require lightweight asynchronous proposal approval unless the trusted host explicitly selects routine tier none. Never infer approval from an advisory answer, generic PR state or another service’s receipt.
+4. Bind the manifest, registry version, artifact commits, tier, optional spec revision, PR references and head SHAs, operational additions, KB evidence and decision log position to fresh revisions. Authenticate the current assigned owner at approval and revalidate at use. Invalidate affected receipts on change, including a changed head or registry. Host attestation is the source for external changes until verified Git event ingestion exists. Withdraw before edits.
 5. Include both complete templates below in the generated project guide. Condition the service sunset checklist on boundary changes. A use-only project still records its outcome and decisions and verifies its own DoD. No provider paperwork is needed.
 
 ## Deployment and access
@@ -59,7 +59,7 @@ Management and approval use disjoint verbs. A typed owner still needs the live r
 
 **Privacy before enrollment.** Living projects permanently retain scoped inbox decision answers, including free text, in the host database and its backups. Records survive successful delivery, normal answer pruning, archive and session deletion. Do not enroll where this retention is inappropriate. Keep secrets out. Limit host and backup access. Export only to authorized readers. Review disclosure and reference sensitive evidence by access-controlled links before opening a docs PR. Never send content or identities to metrics.
 
-Use fixed nonempty tracked repo grants for the project. The default empty creation selection means all tracked and must be narrowed first. Check existing members fit. No membership moves across the project boundary or later grant changes. New members use the same grant ceiling. Use another project for a different scope. Enrollment is immutable, works on existing rows and starts no runtime.
+Use fixed nonempty tracked repo grants for the project. The default empty creation selection means all tracked and must be narrowed first. Check existing members fit. No membership moves across the project boundary or later grant changes. New members use the same grant ceiling. Use another project for a different scope. Archive is reversible. Even a retired project pins its granted repositories so restoring it cannot silently lose grants. Permanent project deletion releases the pin. Check independent worktree and registry dependencies before repository removal. Enrollment is immutable, works on existing rows and starts no runtime.
 
 ```sh
 amux lifecycle enroll "$reviewer" git-event-reviewer
@@ -94,11 +94,14 @@ For a routine project using published interfaces, a final publication like this 
 }
 ```
 
-For a cross-boundary proposal, publish this spec before any PR exists. Ask only for agreement on the interface change and duties. Supply the proposed paths now and replace them with the complete verified paths later. A different manifest requires new approvals. Use the exact commit containing the proposal and the latest through value from show.
+For a **routine bug fix that changes a service boundary**, use the host-attested field `"tier":"none"`. Start at PR review, omit spec and retain the exact PR heads, good PR description, updated docs and full handoff evidence. The affected owner must still approve both PR and handoff. Omitted tier on a changed boundary retains the spec requirement. A new tier always invalidates previous receipts, even if the head stays the same. See [LC-005](lifecycle-decisions.md#lc-005).
+
+For a cross-boundary proposal (`one-page` or `unified`), publish this spec before any PR exists. Ask only for agreement on the interface change and duties. Supply the proposed paths now and replace them with the complete verified paths later. A different manifest requires new approvals. Use the exact commit containing the proposal and the latest through value from show.
 
 ```json
 {
   "stage":"spec",
+  "tier":"one-page",
   "impact":{"paths":[{"repo":"harness","kind":"edit","path":"openapi/orders.yaml"}],"useOnly":false},
   "spec":"cccccccccccccccccccccccccccccccccccccccc",
   "through":0
@@ -110,6 +113,7 @@ At PR review publish the same fields with stage `pr` and the exact prs array. At
 ```json
 {
   "stage":"handoff",
+  "tier":"one-page",
   "impact":{
     "paths":[{"repo":"harness","kind":"edit","path":"openapi/orders.yaml"}],
     "obligations":[{"group":"harness","service":"api","kind":"posture"}],
@@ -137,6 +141,7 @@ amux lifecycle publish "$project" "$current_revision" < evidence.json
 amux lifecycle show "$project"
 # Assigned owner, each command only after its own review.
 # Copy the corresponding value under actions, never the project revision.
+# Skip the spec command for tier none. Use-only skips all three.
 amux agent accept-handoff "$project" harness api spec "$spec_revision"
 amux agent accept-handoff "$project" harness api pr "$pr_revision"
 amux agent accept-handoff "$project" harness api handoff "$handoff_revision"
@@ -229,10 +234,10 @@ Initial proposal per it-61dd629f and d-s7scbt3g63. These are planning labels onl
 
 Future contract with 5eaa99 (it-0d4d749d). Before measurement starts, require registry revision and assignment interval emitters, project change-link emitters, handoff emitters and changed-boundary blocked/unblocked wait emitters (it-50fad971). Mark pre-emitter periods unknown. Never backfill historical ownership from current assignments. No new event producers, scheduler, export or metrics in this implementation. Measure DORA per service under its accountable owner. Projects contribute to service outcomes. Do not rank agents or assign a separate deployment to each project.
 
-- Primary lead time runs from proposal creation (earliest linked proposal for combined work) to verified production. Report conventional commit-to-deploy separately. Missing proposal, verification or linkage is unknown. Track coverage and preserve incomplete work separately.
+- Primary lead time runs from the earliest recorded proposal of the change to verified production. Include the first request or recorded intent for no-document work, even if it precedes the first PR. For combined work use the earliest linked proposal. Preserve that timestamp through revisions. Owner-led work needs no project log_id. Never fabricate the start from a commit or a later spec approval. Report conventional commit-to-deploy separately. Missing proposal, verification or linkage is unknown. Track coverage and preserve incomplete work separately.
 - Measure deployment frequency from distinct verified production deployments per service and time window. Change failure rate counts distinct deployments linked to failures divided by eligible deployments. Time to restore runs from service incident start to verified restoration. Deduplicate incident and restore IDs.
 - Keep joins on the authoritative side. Normalize owner-operator to owner. Map service_id to registry service and group_id to group. Version assignments by registry revision with half-open intervals [from, to). Resolve accountable owner at verified production. Preserve prior spans through reassignment.
-- Join project log_id and stable change_id to service fanout, proposal creation, optional spec revision and approval, repo + PR + exact heads, verified merge SHA, pipeline apply ID, verified service deployment ID, incident and restore IDs. Many PRs can contribute to one deployment. A change can contribute to several services.
+- Join stable change_id and optional project log_id (absent for owner-led flows without a project) to service fanout, proposal creation, optional spec revision and approval, repo + PR + exact heads, verified merge SHA, pipeline apply ID, verified service deployment ID, incident and restore IDs. Many PRs can contribute to one deployment. A change can contribute to several services.
 - Handoff published, accepted and retired records carry project, service, group, revision, log position and event time. Dependency blocked and unblocked records pair by wait ID and carry change, service, blocking group and timestamps. For each change clip waits to its observation window, union overlaps per blocker, then union again across blockers for the change. Report dependency wait and the fraction of elapsed time outside dependency waits. Open waits are censored at the observation cutoff. Never add overlapping fractions or infer active work from unblocked time.
 - No actor identities, event IDs, join keys, decision text, paths, URLs or other content in metrics. Keep provenance and raw spans local under access control. Publish only approved aggregates.
 

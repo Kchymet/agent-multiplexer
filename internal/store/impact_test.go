@@ -139,3 +139,82 @@ func TestIndependentActionRevisions(t *testing.T) {
 	lifeOK(t, vote("pr", fresh.Actions["pr"]))
 	lifeOK(t, db.SetArchivedFlag("p", true, 1))
 }
+
+func TestRoutineBoundaryReviewAndRetirement(t *testing.T) {
+	db, rules, e := lifecycleFixture(t)
+	lifeOK(t, db.ReplaceRegistry(rules))
+	e.Impact.Paths = e.Impact.Paths[:1]
+	publish := func() {
+		t.Helper()
+		lifeOK(t, db.Publish("p", projectState(t, db).Revision, e))
+	}
+	publish()
+	proposal := projectState(t, db)
+	vote := func(v Lifecycle, action string) error {
+		return db.AcceptHandoff("o", "p", "app", "web", action, v.Actions[action])
+	}
+	for _, a := range []string{"spec", "pr", "handoff"} {
+		lifeOK(t, vote(proposal, a))
+	}
+	e.Spec = ""
+	for _, tier := range []string{"", "unknown", "one-page", "unified"} {
+		e.Tier = tier
+		lifeReject(t, db.Publish("p", proposal.Revision, e))
+	}
+	e.Tier = "none"
+	bad := e
+	bad.MergedDocs = ""
+	lifeReject(t, db.Publish("p", proposal.Revision, bad))
+	bad = e
+	bad.PRs = nil
+	lifeReject(t, db.Publish("p", proposal.Revision, bad))
+	bad = e
+	bad.Stage = "spec"
+	lifeReject(t, db.Publish("p", proposal.Revision, bad))
+	publish()
+	routine := projectState(t, db)
+	if len(routine.Actions) != 2 || routine.Actions["spec"] != "" || len(routine.Approvals) != 0 {
+		t.Fatal(routine)
+	}
+	for _, a := range []string{"spec", "pr", "handoff"} {
+		lifeReject(t, vote(proposal, a))
+	}
+	lifeReject(t, db.SetArchivedFlag("p", true, 1))
+	lifeOK(t, vote(routine, "handoff"))
+	lifeReject(t, db.SetArchivedFlag("p", true, 1))
+	lifeOK(t, vote(routine, "pr"))
+	e.Tier = "one-page"
+	e.Spec = strings.Repeat("c", 40)
+	publish()
+	if len(projectState(t, db).Approvals) != 0 {
+		t.Fatal("routine receipts survived tier upgrade")
+	}
+	lifeReject(t, db.SetArchivedFlag("p", true, 1))
+	e.Tier = "none"
+	e.Spec = ""
+	publish()
+	fresh := projectState(t, db)
+	lifeReject(t, vote(routine, "pr"))
+	lifeOK(t, vote(fresh, "pr"))
+	lifeReject(t, db.SetArchivedFlag("p", true, 1))
+	lifeOK(t, vote(fresh, "handoff"))
+	lifeOK(t, db.SetArchivedFlag("p", true, 2))
+}
+
+func TestArchivedProjectPinsGrantsUntilDeletion(t *testing.T) {
+	db := openTemp(t)
+	lifeOK(t, db.PutRepo(Repo{Name: "api"}))
+	lifeOK(t, db.PutSession(Session{ID: "p", Scope: ScopeWork, Agent: "codex"}))
+	lifeOK(t, db.SetCoordinatorRepoGrants("p", []string{"api"}))
+	lifeOK(t, db.Enroll("p", Project))
+	archive := func() {
+		lifeOK(t, db.OverrideRetirement("p", RetirementOverride{projectState(t, db).Revision, "fixture"}))
+	}
+	archive()
+	lifeReject(t, db.DeleteRepo("api"))
+	lifeOK(t, db.SetArchivedFlag("p", false, 0))
+	lifeOK(t, db.CheckCoordinatorRepos("p", []string{"api"}))
+	archive()
+	lifeOK(t, db.DeleteSession("p"))
+	lifeOK(t, db.DeleteRepo("api"))
+}

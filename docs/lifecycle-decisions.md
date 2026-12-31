@@ -2,7 +2,7 @@
 
 ## Curated view
 
-[LC-004](#lc-004) makes flow-aligned the default and leaves design with the flow runner. [LC-002](#lc-002) governs changed boundaries. Use published services independently. Route proposals, PR review and handoff only to the owners of changed service boundaries. [LC-003](#lc-003) defines how to measure the resulting flow per service.
+[LC-004](#lc-004) makes flow-aligned the default and leaves design with the flow runner. [LC-002](#lc-002) governs changed boundaries with the [LC-005](#lc-005) routine proposal exception. Use published services independently. Route proposals, PR review and handoff only to the owners of changed service boundaries. [LC-003](#lc-003) defines how to measure the resulting flow per service.
 
 ## Complete append-only record
 
@@ -31,3 +31,9 @@ Never rewrite or remove an entry. Append clarifications, supersessions and rever
 - **What and when** — On 2026-12-31 the maintainer corrected the platform assumption in the [original boundary design](https://github.com/Kchymet/agent-multiplexer/blob/d10fad217942ee7296d34162f67bf15cfce4b408/docs/lifecycle.md#team-boundaries-and-impact-routing). This supersedes that assumption and clarifies [LC-002](#lc-002). Most services are flow-aligned. Topology is a per-service registry attribute. X-as-a-service describes the default interaction with published interfaces across both topologies.
 - **Why and alternatives** — Treating every owner as a platform introduces a design veto and unnecessary projects. The person or team running the flow owns design. The owner operates, maintains, evolves and runs its service and accounts for DORA. Owners can run their own flows and update the KB by ordinary reviewed PRs. Keep independent review, changed-boundary proposal/PR approval and clean handoff. Alternatives considered were mandatory project creation for internal work and classifying infrastructure as platform before it offers a self-service product.
 - **Attribution and approvers** — Maintainer correction relayed by the coordinator, restricted inbox reference `d-s7scbt3g63`. Individual identity and additional approvers unverified. See [proposed initial classifications](lifecycle.md#proposed-service-groups-and-workgroup-map) and [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367). No owner group creation authorized.
+
+### LC-005
+
+- **What and when** — On 2026-12-31 the maintainer clarified [LC-002](#lc-002) and [LC-004](#lc-004) after reviewing [3c62da7](https://github.com/Kchymet/agent-multiplexer/commit/3c62da7e7336aaef06369753ba1168444251a3ee). The trusted host can designate routine work with tier `none`. This skips only proposal review. A changed boundary still requires exact PR and handoff receipts and updated docs.
+- **Why and alternatives** — A routine bug fix should need a good PR and docs without manufacturing a proposal. Treating it as published use would lose operational accountability. Default to requiring a proposal for a changed boundary unless the host explicitly selects none. Invalidate stale approval revisions when the tier changes.
+- **Attribution and approvers** — Maintainer direction via coordinator in workgroup d1a693. No individually verified identity, separate inbox ID or additional approver recorded. [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367).

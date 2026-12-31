@@ -143,7 +143,29 @@ func affected(q querier, id string, v Lifecycle, m Impact) (map[Rule]string, map
 
 func fullCommit(sha string) bool { return commitID.MatchString(sha) && strings.Trim(sha, "0") != "" }
 
+// The proposal tier is attested by the host. It cannot change impact or
+// exempt a changed boundary from PR review and handoff.
+func (e Evidence) requiredActions() []string {
+	if e.Impact.UseOnly {
+		return nil
+	}
+	if e.Tier == "none" {
+		return []string{"pr", "handoff"}
+	}
+	return []string{"spec", "pr", "handoff"}
+}
+
 func (e Evidence) validate(touched map[string]bool) error {
+	switch e.Tier {
+	case "none":
+		if e.Stage == "spec" || e.Spec != "" {
+			return errors.New("routine work cannot carry a proposal receipt")
+		}
+	case "one-page", "unified", "":
+	// Omission never relaxes the proposal check for changed services.
+	default:
+		return errors.New("unknown proposal tier")
+	}
 	switch e.Stage {
 	case "spec", "pr", "handoff":
 	default:
@@ -154,7 +176,7 @@ func (e Evidence) validate(touched map[string]bool) error {
 			return errors.New("use-only needs only final change evidence")
 		}
 	} else {
-		if !fullCommit(e.Spec) {
+		if e.Tier != "none" && !fullCommit(e.Spec) {
 			return errors.New("exact proposal commit required")
 		}
 		if e.Stage == "spec" {

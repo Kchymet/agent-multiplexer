@@ -88,6 +88,7 @@ type Rule struct {
 // Evidence records maintainer-attested, immutable artifact and change commits
 // for the attested impact. The daemon makes no network or deployment calls.
 type Evidence struct {
+	Tier        string            `json:"tier,omitempty"`
 	Stage       string            `json:"stage"`
 	Impact      Impact            `json:"impact"`
 	Spec        string            `json:"spec,omitempty"`
@@ -382,22 +383,17 @@ func (d *DB) Publish(id, expected string, e Evidence) error {
 			}
 		}
 		slices.Sort(pub.Affected)
-		if !e.Impact.UseOnly {
-			// Preserve independent upstream review across publication of later
-			// artifacts. A changed proposal or scope invalidates every downstream action.
-			sameSpec := v.Evidence != nil && v.RegistryRevision == pub.RegistryRevision && v.Evidence.Spec == e.Spec && reflect.DeepEqual(v.Evidence.Impact, e.Impact)
-			pub.Actions["spec"] = newIncarnation()
-			if sameSpec && e.Stage != "spec" {
-				pub.Actions["spec"] = v.Actions["spec"]
+		// Preserve earlier review only when advancing the same candidate.
+		// Changing tier, proposal or scope invalidates all action revisions.
+		sameScope := v.Evidence != nil && v.RegistryRevision == pub.RegistryRevision &&
+			v.Evidence.Tier == e.Tier && v.Evidence.Spec == e.Spec && reflect.DeepEqual(v.Evidence.Impact, e.Impact)
+		for _, action := range e.requiredActions() {
+			pub.Actions[action] = newIncarnation()
+			if action == e.Stage {
+				break
 			}
-			if e.Stage != "spec" {
-				pub.Actions["pr"] = newIncarnation()
-				if sameSpec && e.Stage == "handoff" && slices.Equal(v.Evidence.PRs, e.PRs) {
-					pub.Actions["pr"] = v.Actions["pr"]
-				}
-			}
-			if e.Stage == "handoff" {
-				pub.Actions["handoff"] = newIncarnation()
+			if sameScope && v.Actions[action] != "" && (action == "spec" || slices.Equal(v.Evidence.PRs, e.PRs)) {
+				pub.Actions[action] = v.Actions[action]
 			}
 		}
 		body, err := json.Marshal(pub)
@@ -474,7 +470,7 @@ func checkRetirement(q querier, id, token string, v Lifecycle) error {
 		return err
 	}
 	for r, owner := range rules {
-		for _, action := range []string{"spec", "pr", "handoff"} {
+		for _, action := range v.Evidence.requiredActions() {
 			var ok bool
 			err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM handoff_acceptances WHERE project=? AND revision=? AND service=? AND group_id=? AND owner=? AND token=? AND action=?)`, token, v.Actions[action], r.Service, r.Group, r.Owner, owner, action).Scan(&ok)
 			if err != nil {
@@ -528,7 +524,9 @@ func (d *DB) LifecycleKind(id string) (string, error) {
 	return kind, err
 }
 
-// CheckProjectRepo runs before any removal of the repo's files or its home.
+// CheckProjectRepo runs before removing files or the repository home.
+// Archive is reversible. Removing even an archived project's grant would
+// make its immutable scope impossible to restore. Delete releases the pin.
 func (d *DB) CheckProjectRepo(name string) error {
 	var used bool
 	err := d.sql.QueryRow(`SELECT EXISTS(SELECT 1 FROM coordinator_repo_grants g JOIN sessions s ON s.id=g.coordinator_id
@@ -537,7 +535,7 @@ func (d *DB) CheckProjectRepo(name string) error {
 		return err
 	}
 	if used {
-		return errors.New("repository in fixed project scope")
+		return errors.New("repository pinned by a restorable project, delete the archived project to release its fixed scope")
 	}
 	return nil
 }

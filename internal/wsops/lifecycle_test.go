@@ -13,7 +13,7 @@ func TestLifecycleGuides(t *testing.T) {
 		t.Fatal("legacy template changed")
 	}
 	for kind, terms := range map[string][]string{
-		store.Project:  {"Lightweight one-page template", "Unified URD/spec template", "flow runner", "Curated decisions", "Complete decision log", "attribution", "reversals", "alerts AND dashboards", "artifacts", "changes"},
+		store.Project:  {"Lightweight one-page template", "Unified URD/spec template", "flow runner", "skips only the spec receipt", "Curated decisions", "Complete decision log", "attribution", "reversals", "alerts AND dashboards", "artifacts", "changes"},
 		store.Operator: {"accept-handoff", "withhold", "runbooks", "flow-aligned", "DORA", "own KB", "independent review"},
 		store.Reviewer: {"SHA", "review", "policy"},
 	} {
