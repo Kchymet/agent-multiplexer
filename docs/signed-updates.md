@@ -15,27 +15,27 @@ securely. Never put the seed in source, logs, arguments or release assets.
 
 ## Publish signatures first
 
-Before enabling enforcement, provision the seed in a protected release
-environment with approval and branch restrictions. Independently confirm
-the public key. In a reviewed change set `PublicKey` in
-`internal/releasesign/sign.go` and integrate signing into
-`.github/workflows/release.yml`. Leave `Enforce` false for this stage.
+The [workflow template](workflows/signed-release.yml) is inactive. Test its
+shell steps offline with `go test ./internal/releasesign/cmd -run TestSignedWorkflow`.
+The test uses a disposable key and a local stand-in for the GitHub CLI.
 
-Use a trusted signer built from reviewed source, isolated from untrusted
-build steps. After checking the manifest version and checksums, sign the
-exact checked table for each new release. Supply the seed on stdin only
-to the signing process. With a protected mounted file the commands are
+Provision the base64 seed as the `RELEASE_SIGNING_KEY` environment secret
+in the protected `release-signing` environment. Restrict access to approved
+releases from master. Independently confirm the public key. In a separate
+reviewed change set `PublicKey` in `internal/releasesign/sign.go` and replace
+`.github/workflows/release.yml` with the reviewed template. Leave `Enforce`
+false for this stage. Review the workflow revision and the triggering build
+commit before approving a signing job, including any reruns.
 
-```sh
-set -eu
-releasesign sign dist < /protected/release.seed
-releasesign verify dist
-```
-
-The signer checks the key pair before writing the detached binary
-`SHA256SUMS.sig`. Require success before publishing. Upload the signature
-alongside the unchanged assets via the existing `dist/*` upload.
-A missing or mismatched key must block publication once signing is enabled.
+The build job has read access and uploads eleven named files. The isolated
+signing job builds its tool from the workflow revision with caches disabled.
+It checks the version, commit and exact checksum table without running
+downloaded code. Only the signing step receives the secret. The tool checks
+the key pair before writing the detached binary `SHA256SUMS.sig`. A missing
+or mismatched key blocks publication. Only the signature leaves this job
+as an artifact. The publish job independently verifies the signature and
+all ten covered files before uploading those files, the table and signature.
+Only this job has contents write access.
 
 ## Verify and enforce
 

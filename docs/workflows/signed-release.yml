@@ -1,0 +1,140 @@
+# Inactive template. Replace release.yml only after provisioning and review.
+name: release
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+env:
+  HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  build:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'master' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      assets: ${{ steps.assets.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(GWYN_RELEASE=1 AMUX_RELEASE=1 sh scripts/version.sh)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if ! gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.version.outputs.version != ''
+        run: make release-assets RELEASE=1
+      - id: assets
+        if: steps.version.outputs.version != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            dist/amux-darwin-amd64
+            dist/amux-darwin-arm64
+            dist/amux-linux-amd64
+            dist/amux-linux-arm64
+            dist/amux-release.json
+            dist/gwyn-darwin-amd64
+            dist/gwyn-darwin-arm64
+            dist/gwyn-linux-amd64
+            dist/gwyn-linux-arm64
+            dist/amux.sh
+            dist/SHA256SUMS
+
+  sign:
+    needs: build
+    if: needs.build.outputs.version != ''
+    runs-on: ubuntu-latest
+    environment: release-signing
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    outputs:
+      signature: ${{ steps.signature.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build trusted release tool before downloading artifacts
+        run: GOWORK=off GOPROXY=off go build -o "$RUNNER_TEMP/releasesign" ./internal/releasesign/cmd
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.build.outputs.assets }}
+          merge-multiple: true
+          path: dist
+      - run: bash scripts/signed-release.sh check
+      - name: Sign checked table
+        shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          printf '%s' "${RELEASE_SIGNING_KEY:?}" | env -u RELEASE_SIGNING_KEY "$RUNNER_TEMP/releasesign" sign dist
+      - run: '"$RUNNER_TEMP/releasesign" verify dist'
+      - id: signature
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signature-${{ github.run_attempt }}
+          path: dist/SHA256SUMS.sig
+          if-no-files-found: error
+
+  publish:
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build trusted release tool before downloading artifacts
+        run: GOWORK=off GOPROXY=off go build -o "$RUNNER_TEMP/releasesign" ./internal/releasesign/cmd
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.build.outputs.assets }}
+          merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.sign.outputs.signature }}
+          merge-multiple: true
+          path: signature
+      - name: Verify and publish exact signed assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cp signature/SHA256SUMS.sig dist/
+          bash scripts/signed-release.sh publish
