@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"amux/internal/envcompat"
+	"amux/internal/releasesign"
 )
 
 // DefaultRepoURL is where amux releases are published.
@@ -29,13 +30,21 @@ const (
 // manifest is read through "latest"; every other asset is fetched from the
 // manifest's exact tag so a release published mid-update cannot mix assets.
 type Source struct {
-	RepoURL string
-	Client  *http.Client
+	RepoURL     string
+	Client      *http.Client
+	requiredKey string // tests can require verification, never weaken an enforced build
 }
 
 // DefaultSource is the configured release repository.
 func DefaultSource() Source {
-	url := strings.TrimSpace(envcompat.Getenv(RepoURLEnv))
+	return defaultSource(releasesign.Enforce)
+}
+
+func defaultSource(enforce bool) Source {
+	url := ""
+	if !enforce {
+		url = strings.TrimSpace(envcompat.Getenv(RepoURLEnv))
+	}
 	if url == "" {
 		url = DefaultRepoURL
 	}
@@ -66,16 +75,16 @@ func (s Source) Latest(ctx context.Context) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
-	return ParseManifest(b)
-}
-
-// Sums returns the checksum table of a release.
-func (s Source) Sums(ctx context.Context, version string) (map[string]string, error) {
-	b, err := s.get(ctx, s.assetURL(version, SumsAsset), maxSmallAsset)
+	m, err := ParseManifest(b)
 	if err != nil {
-		return nil, err
+		return Manifest{}, err
 	}
-	return ParseSums(b)
+	if s.enforced() {
+		if _, _, err := s.release(ctx, m, b); err != nil {
+			return Manifest{}, err
+		}
+	}
+	return m, nil
 }
 
 // Asset reads a small release asset into memory.
@@ -122,7 +131,28 @@ func (s Source) open(ctx context.Context, url string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "amux-selfupdate")
-	resp, err := s.client().Do(req)
+	client := s.client()
+	if s.enforced() {
+		if req.URL.Scheme != "https" {
+			return nil, fmt.Errorf("update URL requires HTTPS")
+		}
+		base := client
+		secure := *base
+		secure.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			if next.URL.Scheme != "https" {
+				return fmt.Errorf("update redirect requires HTTPS")
+			}
+			if base.CheckRedirect != nil {
+				return base.CheckRedirect(next, via)
+			}
+			if len(via) >= 10 {
+				return fmt.Errorf("too many update redirects")
+			}
+			return nil
+		}
+		client = &secure
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("GET %s: %w", url, err)
 	}

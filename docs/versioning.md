@@ -147,6 +147,7 @@ fork or mirror with the same release layout.
 
 SHA256SUMS protects against truncated or corrupted downloads; authenticity
 rests on HTTPS to GitHub and the repository's release permissions.
+[Signed updates](signed-updates.md) require a separate rollout and are disabled by default.
 
 ## Upgrade behavior
 
