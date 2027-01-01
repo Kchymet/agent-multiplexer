@@ -77,6 +77,9 @@ func (u *Updater) Fetch(ctx context.Context, m Manifest) (*Staged, error) {
 	if err := m.Validate(); err != nil {
 		return nil, err
 	}
+	if u.Source.enforced() && !Newer(m.Version, u.Running.Version) {
+		return nil, fmt.Errorf("signed update must advance the running version")
+	}
 	sums, proof, err := u.Source.release(ctx, m, nil)
 	if err != nil {
 		return nil, err
@@ -173,13 +176,33 @@ func (u *Updater) Apply(st *State, staged *Staged) error {
 		if err := VerifySHA256(asset, staged.SHA256, sums[asset]); err != nil {
 			return err
 		}
+		if u.ShimPath != "" && staged.Shim == "" {
+			return fmt.Errorf("missing staged shim")
+		}
+		if err := checkStageSize(staged.File, MaxBinaryAsset); err != nil {
+			return err
+		}
 		if staged.Shim != "" && u.ShimPath != "" {
+			if err := checkStageSize(staged.Shim, MaxSmallAsset); err != nil {
+				return err
+			}
 			shim, err = os.ReadFile(staged.Shim)
 			if err != nil {
 				return err
 			}
 			if err := verifyBytes(ShimAsset, shim, sums); err != nil {
 				return err
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		installed, err := u.InstalledVersion(ctx)
+		if err != nil {
+			return err
+		}
+		for _, current := range []string{u.Running.Version, st.Installed, installed} {
+			if !Newer(staged.Version, current) {
+				return fmt.Errorf("signed update must advance version %s", current)
 			}
 		}
 	}
@@ -264,4 +287,15 @@ func (u *Updater) ApplyPendingStaged() (string, error) {
 	}
 	st.Pending, st.LastError = "", ""
 	return staged.Version, u.Store.Save(st)
+}
+
+func checkStageSize(path string, limit int64) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > limit {
+		return fmt.Errorf("invalid staged file %s", path)
+	}
+	return nil
 }

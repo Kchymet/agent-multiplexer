@@ -1,0 +1,20 @@
+{
+  "SHA256SUMS": "427eacf4b90564c345359717f780bc73918ba85980734a3892354582e26cc5b7  amux-darwin-amd64\n9929a4a8d46e2d39a1048c39a30a8c4d5e1ef7eb019639633455107811613e52  amux-darwin-arm64\n8a063019fd6496e32502321a14b482a74f80a2d2218134303690cceaef8a8e72  amux-linux-amd64\n7d1aec17b550fe8bdece0d32292cbd846ff3f8a1ee80ef037b276908748e16e0  amux-linux-arm64\n401fa5cae2512442f827a4b70086cae188454e13940a15bff1d7c374af7a9d2f  amux-release.json\n427eacf4b90564c345359717f780bc73918ba85980734a3892354582e26cc5b7  gwyn-darwin-amd64\n9929a4a8d46e2d39a1048c39a30a8c4d5e1ef7eb019639633455107811613e52  gwyn-darwin-arm64\n8a063019fd6496e32502321a14b482a74f80a2d2218134303690cceaef8a8e72  gwyn-linux-amd64\n7d1aec17b550fe8bdece0d32292cbd846ff3f8a1ee80ef037b276908748e16e0  gwyn-linux-arm64\n93b4ae7b041d84f1bfd90d9ac428b3fe7d51f2c8db3d0602b5d42d0104eccf4e  amux.sh\n31b2b9dfba237c26310e9bbf7c8178bf500418bd061682554784c5bed6db9831  install.sh\na1d0907c7706981351aeadece018146df08fb8935c2ff866f0185ccfe0f67654  gwyn.rb\n",
+  "assets": {
+    "amux-darwin-amd64": "inert amux-darwin-amd64\n",
+    "amux-darwin-arm64": "inert amux-darwin-arm64\n",
+    "amux-linux-amd64": "inert amux-linux-amd64\n",
+    "amux-linux-arm64": "inert amux-linux-arm64\n",
+    "amux-release.json": "{\"version\":\"0.1.42\",\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"daemonProtocol\":2,\"databaseMinSchema\":1,\"databaseMaxSchema\":3}\n",
+    "amux.sh": "inert amux.sh\n",
+    "gwyn-darwin-amd64": "inert amux-darwin-amd64\n",
+    "gwyn-darwin-arm64": "inert amux-darwin-arm64\n",
+    "gwyn-linux-amd64": "inert amux-linux-amd64\n",
+    "gwyn-linux-arm64": "inert amux-linux-arm64\n",
+    "gwyn.rb": "inert gwyn.rb\n",
+    "install.sh": "inert install.sh\n"
+  },
+  "keyID": "sha256:e55a00e26908ab2fe877ee5f34aac242f00dfa76b0f97ada1bcb1a8896365ebe",
+  "publicKey": "jh7icBypkTt/yGyglP6inBkyCCKumGyXQB4mh/W8iFY=",
+  "signature": "nLko/0dYifHkbir373eTt9tx6n/ElKPB+qjtDf6cFGm5sbxQgxDO2xC2GhHUNB7VCMcFsc66OzsH9eO4SYHMBw=="
+}

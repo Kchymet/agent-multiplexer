@@ -36,21 +36,15 @@ func TestOfflineSigning(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"", "bad", other} {
-		if sign(dir, bytes.NewReader(raw), key) == nil {
+		if _, err := sign(sums, bytes.NewReader(raw), key); err == nil {
 			t.Fatal("accepted wrong anchor")
 		}
 	}
-	if sign(dir, bytes.NewReader(nil), public) == nil {
+	if _, err := sign(sums, bytes.NewReader(nil), public); err == nil {
 		t.Fatal("accepted absent seed")
 	}
-	if err := sign(dir, bytes.NewReader(raw), public); err != nil {
-		t.Fatal(err)
-	}
-	sig, err := os.ReadFile(filepath.Join(dir, releasesign.SignatureAsset))
+	sig, err := sign(sums, bytes.NewReader(raw), public)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := verify(dir, public); err != nil {
 		t.Fatal(err)
 	}
 	if releasesign.Verify(public, bytes.TrimSpace(sums), sig) == nil {
