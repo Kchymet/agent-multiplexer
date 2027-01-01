@@ -220,6 +220,9 @@ func cmdDoctor() error {
 	// and the reverse (a store row whose dir vanished). Reads only through the
 	// daemon's session model, never the store.
 	reportCodexControl()
+	if daemonUp {
+		reportCodexAgentHomes()
+	}
 
 	fmt.Println("\nReconciliation")
 	reconciliationFailed := false

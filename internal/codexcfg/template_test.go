@@ -12,12 +12,28 @@ import (
 )
 
 // TestTemplateSeed pins a Codex agent home's seed: config.toml and AGENTS.md are
-// copied, sessions are not, auth.json is a symlink to the user's; the trust table
-// amux writes into the copy at launch is not drift, a model change is.
+// seeded (config.toml copied verbatim by default, generated from the allowlist with
+// codex.generated_config on), sessions are not, auth.json
+// is not shared; the trust table amux writes into the copy at launch is not
+// drift, a model change is.
 func TestTemplateSeed(t *testing.T) {
+	for _, generated := range []bool{false, true} {
+		t.Run(map[bool]string{false: "legacy", true: "generated"}[generated], func(t *testing.T) { testTemplateSeed(t, generated) })
+	}
+}
+
+// testTemplateSeed seeds with codex.generated_config off (the default: a
+// verbatim copy, user MCP servers inherited) or explicitly on (the allowlist).
+func testTemplateSeed(t *testing.T, generated bool) {
 	root := t.TempDir()
 	t.Setenv("HOME", filepath.Join(root, "home"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	if generated {
+		on := true
+		if err := amuxcfg.SetCodexGeneratedConfig(&on); err != nil {
+			t.Fatal(err)
+		}
+	}
 	user := filepath.Join(root, "home", ".codex")
 	t.Setenv("CODEX_HOME", user)
 	must := func(err error) {
@@ -49,8 +65,10 @@ func TestTemplateSeed(t *testing.T) {
 	if home.PreferredModel() != "gpt-5.5" {
 		t.Error("config.toml not seeded")
 	}
-	if b, err := os.ReadFile(home.ConfigPath()); err != nil || string(b) != config {
-		t.Fatalf("MCP configuration not inherited: %q, %v", b, err)
+	if b, err := os.ReadFile(home.ConfigPath()); !generated && (err != nil || string(b) != config) {
+		t.Fatalf("legacy: MCP configuration not inherited verbatim: %q, %v", b, err)
+	} else if generated && (err != nil || string(b) != string(agentConfig([]byte(config))) || strings.Contains(string(b), "mcp_servers")) {
+		t.Fatalf("config.toml must be the generated allowlist, without user MCP servers: %q, %v", b, err)
 	}
 	if _, err := os.Stat(filepath.Join(sp.Dir, "AGENTS.md")); err != nil {
 		t.Error("AGENTS.md not seeded")

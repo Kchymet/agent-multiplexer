@@ -13,6 +13,7 @@ require (
 )
 
 require (
+	github.com/BurntSushi/toml v1.5.0
 	github.com/boombuler/barcode v1.1.0
 	github.com/cli/go-gh/v2 v2.13.0
 	github.com/go-jose/go-jose/v4 v4.1.7

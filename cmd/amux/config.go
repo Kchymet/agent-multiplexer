@@ -85,6 +85,10 @@ func cmdConfig(args []string) error {
 			fmt.Println(onOff(amuxcfg.ResolveQuestionHold()))
 			return nil
 		}
+		if args[1] == amuxcfg.CodexGeneratedConfigKey {
+			fmt.Println(onOff(amuxcfg.ResolveCodexGeneratedConfig()))
+			return nil
+		}
 		if args[1] == amuxcfg.GoalAutoResumeKey {
 			on, err := amuxcfg.ResolveGoalAutoResume()
 			if err != nil {
@@ -177,6 +181,17 @@ func cmdConfig(args []string) error {
 			fmt.Printf("%s = %s  (saved; the daemon reads it at its next check)\n", amuxcfg.AutoUpdateKey, onOff(on))
 			return nil
 		}
+		if args[1] == amuxcfg.CodexGeneratedConfigKey {
+			on, err := amuxcfg.ParseOnOff(args[1], args[2])
+			if err != nil {
+				return err
+			}
+			if err := amuxcfg.SetCodexGeneratedConfig(&on); err != nil {
+				return err
+			}
+			fmt.Printf("%s = %s  (saved; %s)\n", args[1], onOff(on), codexGeneratedConfigHint)
+			return nil
+		}
 		if args[1] == amuxcfg.GoalAutoResumeKey {
 			on, err := amuxcfg.ParseGoalAutoResume(args[2])
 			if err != nil {
@@ -244,6 +259,13 @@ func cmdConfig(args []string) error {
 			fmt.Printf("%s = on  (default)\n", amuxcfg.AutoUpdateKey)
 			return nil
 		}
+		if args[1] == amuxcfg.CodexGeneratedConfigKey {
+			if err := amuxcfg.SetCodexGeneratedConfig(nil); err != nil {
+				return err
+			}
+			fmt.Printf("%s = off  (default; %s)\n", args[1], codexGeneratedConfigHint)
+			return nil
+		}
 		if args[1] == amuxcfg.GoalAutoResumeKey {
 			if err := amuxcfg.SetGoalAutoResume(nil); err != nil {
 				return err
@@ -268,6 +290,11 @@ func cmdConfig(args []string) error {
 		return usagef("unknown config subcommand %q", sub)
 	}
 }
+
+// codexGeneratedConfigHint says when codex.generated_config takes effect: it
+// is read at every seed, reset, launch and promote (no daemon restart for the
+// switch itself), but a running Codex keeps the config it loaded at startup.
+const codexGeneratedConfigHint = "applies at each Codex agent's next launch; run amux recreate <id> for running Codex agents"
 
 // configList prints every binding; a load error (bad entries in config.json)
 // is reported after the table, which shows the effective fallbacks.
@@ -305,6 +332,15 @@ func configList() error {
 			value, mark = amuxcfg.PTY, "default"
 		}
 		fmt.Printf("codex.control %s  (%s; daemon restart required after changes)\n", value, mark)
+	}
+	generated, generatedSet, generatedErr := amuxcfg.CodexGeneratedConfig()
+	switch {
+	case generatedErr != nil:
+		fmt.Printf("%s INVALID  (treated as off)\n", amuxcfg.CodexGeneratedConfigKey)
+	case !generatedSet:
+		fmt.Printf("%s off  (default; applies at each Codex agent's next launch)\n", amuxcfg.CodexGeneratedConfigKey)
+	default:
+		fmt.Printf("%s %s  (saved; applies at each Codex agent's next launch)\n", amuxcfg.CodexGeneratedConfigKey, onOff(generated))
 	}
 	on, set, resumeErr := amuxcfg.GoalAutoResume()
 	switch {
