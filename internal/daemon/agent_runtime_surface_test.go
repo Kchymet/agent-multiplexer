@@ -129,15 +129,20 @@ func prepareSurfaceRuntime(t *testing.T, mode string, own *store.Session, script
 		}
 		target := filepath.Join(binDir, "codex-package")
 		copyRuntime(t, source, target)
-		t.Setenv("AMUX_CODEX_BIN", filepath.Join(target, "bin", "codex"))
+		// An agent's config.toml is regenerated from an allowlist at launch and
+		// never carries a provider, so the synthetic provider travels as launch-only
+		// -c overrides through a wrapper around the pinned binary.
+		wrapper := filepath.Join(target, "bin", "codex-fixture")
+		script := fmt.Sprintf("#!/bin/sh\nexec %q -c 'model_provider=\"fixture\"' -c 'model_providers.fixture={name=\"fixture\",base_url=\"%s\",wire_api=\"responses\",requires_openai_auth=false}' \"$@\"\n",
+			filepath.Join(target, "bin", "codex"), r.server.URL+"/v1")
+		if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("AMUX_CODEX_BIN", wrapper)
 		own.Agent = "codex"
 		own.Model = "stub-model"
 		home := codexcfg.AgentHome(own.Dir)
 		if err := os.MkdirAll(home, 0700); err != nil {
-			t.Fatal(err)
-		}
-		config := fmt.Sprintf("check_for_update_on_startup = false\nmodel_provider = \"fixture\"\nmodel = \"stub-model\"\n[model_providers.fixture]\nname = \"fixture\"\nbase_url = %q\nwire_api = \"responses\"\nrequires_openai_auth = false\n", r.server.URL+"/v1")
-		if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0600); err != nil {
 			t.Fatal(err)
 		}
 		// A synthetic persisted rollout makes the launch planner and native runtime

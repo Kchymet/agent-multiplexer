@@ -11,7 +11,14 @@ First-party module paths excluded from the third-party inventory: amux and
 github.com/kchymet/agent-multiplexer/harnessproto. The repository root license
 is reproduced separately below; source alone does not verify ownership facts.
 
-=== RESOLVED THIRD-PARTY GO MODULES (41) ===
+=== RESOLVED THIRD-PARTY GO MODULES (42) ===
+
+github.com/BurntSushi/toml@v1.5.0
+  module checksum: h1:W5quZX/G/csjUnuI8SUYlsHs9M38FC7znL0lIO+DvMg=
+  go.mod checksum: h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
+  targets: darwin/amd64, darwin/arm64, linux/amd64, linux/arm64
+  linked packages: github.com/BurntSushi/toml, github.com/BurntSushi/toml/internal
+  legal files: COPYING (SHA-256 d21cb1c60785d6d3a84a7059323ccafc45c645b1bbda281c76a62d66ad2d7dc3)
 
 github.com/aymanbagabas/go-osc52/v2@v2.0.1
   module checksum: h1:HwpRHbFMcZLEVr42D4p7XBqjyuxQH5SMiErDT4WkJ2k=
@@ -301,6 +308,29 @@ modernc.org/sqlite@v1.53.0
   legal files: LICENSE (SHA-256 c6fe05491a60ae13bcd223088d2705e36dede24e5587226231d2459ada5c4822)
 
 === EXACT UPSTREAM LEGAL FILES ===
+
+--- github.com/BurntSushi/toml@v1.5.0 :: COPYING (SHA-256 d21cb1c60785d6d3a84a7059323ccafc45c645b1bbda281c76a62d66ad2d7dc3) ---
+The MIT License (MIT)
+
+Copyright (c) 2013 TOML authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 --- github.com/aymanbagabas/go-osc52/v2@v2.0.1 :: LICENSE (SHA-256 11319e34d9dac2f45392f14f4f62e28b24173cfa13d39b32e7b7b66c2f3bdccd) ---
 MIT License

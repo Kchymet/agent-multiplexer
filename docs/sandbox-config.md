@@ -457,7 +457,9 @@ phone), a `[desktop]` section, computer-use and browser plugins that drive your
 desktop, plugin marketplaces, MCP servers bundled with desktop apps, and
 `[projects]` trust for your own directories. amux takes only these root-level
 inference settings from your config, each validated for type and shape
-(a wrong type or an unknown value is dropped, not passed through):
+(a wrong type or an unknown value is dropped, not passed through). Your config
+is decoded as TOML, so every spelling of a key counts; a file that does not
+decode contributes nothing:
 
 | key | accepted |
 |-----|----------|

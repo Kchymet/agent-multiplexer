@@ -118,17 +118,19 @@ func TestAgentConfigRejectsWrongTypesAndInjection(t *testing.T) {
 		"model_context_window = -1",
 		"model_context_window = 0",
 		"model_context_window = 1e9",
+		"model_context_window = 1_000_000_000_000",
 		`model = "a\"\nnotify = [\"x\"]"`,
 		`model = "a\nnotify = 1"`,
-		`model = "gpt" notify = 1`,
 		"model = \"gpt 5\"",
-		"model = 'a'b'",
-		"model = \"\"\"gpt\"\"\"",
 		"model.name = \"gpt\"",
-		"\"model\" = \"gpt\"",
 		"[model]\nx = \"gpt\"",
 		"[profiles.x]\nmodel = \"gpt\"",
-		"model = \"a\"\nmodel = 5", // a later invalid value does not keep the earlier one
+		// Not TOML: the whole document is untrusted, so nothing survives.
+		"model = \"gpt\" notify = 1",
+		"model = 'a'b'",
+		"model = \"a\"\nmodel = \"b\"",
+		"model = \"gpt\"\nnotify = [\"unterminated\"",
+		"model = \"gpt\"\n[desktop",
 	} {
 		if out := string(agentConfig([]byte(in + "\n"))); out != agentConfigHeader {
 			t.Errorf("accepted %q:\n%s", in, out)
@@ -141,21 +143,47 @@ func TestAgentConfigRejectsWrongTypesAndInjection(t *testing.T) {
 	}
 }
 
-// Lines inside multi-line strings are never read as keys.
-func TestAgentConfigSkipsMultilineStrings(t *testing.T) {
-	in := "instructions = \"\"\"\nmodel = \"smuggled\"\n\"\"\"\nother = '''\nmodel = \"smuggled\"\n'''\nmodel = \"gpt-5.5\"\n"
-	if out := string(agentConfig([]byte(in))); out != agentConfigHeader+"\nmodel = \"gpt-5.5\"\n" {
-		t.Fatalf("agentConfig =\n%s", out)
+// Keys are decoded as TOML, so every spelling of a key is the same key, and
+// text inside strings or comments is never read as one.
+func TestAgentConfigDecodesTOML(t *testing.T) {
+	for name, tc := range map[string]struct{ in, want string }{
+		"quoted allowlisted keys": {
+			"\"model\" = \"gpt-5.5\"\n'model_reasoning_effort' = \"low\"\n",
+			"\nmodel = \"gpt-5.5\"\nmodel_reasoning_effort = \"low\"\n"},
+		"fake model in basic multi-line string with literal delimiter": {
+			"instructions = \"\"\"\n'''\nmodel = \"fake\"\n'''\n\"\"\"\n",
+			""},
+		"fake model in literal multi-line string with basic delimiter": {
+			"instructions = '''\n\"\"\"\nmodel = \"fake\"\n'''\nmodel = \"real\"\n",
+			"\nmodel = \"real\"\n"},
+		"triple quote in a comment": {
+			"# see \"\"\" docs\nmodel = \"real\"\n",
+			"\nmodel = \"real\"\n"},
+		"model after a table": {
+			"[desktop]\nmodel = \"fake\"\n",
+			""},
+	} {
+		if out := string(agentConfig([]byte(tc.in))); out != agentConfigHeader+tc.want {
+			t.Errorf("%s: agentConfig =\n%s", name, out)
+		}
 	}
 }
 
 func TestAgentConfigHazards(t *testing.T) {
-	got := strings.Join(AgentConfigHazards([]byte(hostileConfig)), ",")
-	if got != "computer-use,desktop,marketplaces,mcp_servers,notify,plugins" {
-		t.Fatalf("hazards = %s", got)
-	}
-	if h := AgentConfigHazards([]byte(wantFromHostile + "\n[projects.\"/a\"]\ntrust_level = \"trusted\"\n")); len(h) != 0 {
-		t.Fatalf("clean config flagged: %v", h)
+	for in, want := range map[string]string{
+		hostileConfig:                            "computer-use,desktop,marketplaces,mcp_servers,notify,plugins",
+		"\"notify\" = [\"x\"]\n":                 "notify",
+		"'notify' = [\"x\"]\n":                   "notify",
+		"# see \"\"\" docs\nnotify = [\"x\"]\n":  "notify",
+		"[\"mcp_servers\".x]\ncommand = \"y\"\n": "mcp_servers",
+		"desktop.enabled = true\n":               "desktop",
+		"plugins = { a = { enabled = true } }\n": "plugins",
+		"notify = [\n":                           "unparseable",
+		wantFromHostile + "\n[projects.\"/a\"]\ntrust_level = \"trusted\"\n": "",
+	} {
+		if got := strings.Join(AgentConfigHazards([]byte(in)), ","); got != want {
+			t.Errorf("AgentConfigHazards(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
@@ -276,4 +304,34 @@ func TestGeneratedConfigNeverFlowsBack(t *testing.T) {
 	}
 	expectCopy("re-seed")
 	expectUser()
+}
+
+// A stale config that can be neither replaced nor removed refuses the launch:
+// the error is hostprep.ErrUnsafe, which wsops.optionalPreparation returns
+// instead of logging.
+func TestPrepareAgentConfigFailsClosed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	agentDir := filepath.Join(t.TempDir(), "agent")
+	home := At(AgentHome(agentDir))
+	if err := os.MkdirAll(home.Dir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(home.ConfigPath(), []byte(hostileConfig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(home.Dir(), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(home.Dir(), 0o755) })
+	r, err := hostprep.OpenSession(agentDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	err = home.PrepareAgentConfigRooted(r, []byte(hostileConfig), agentDir)
+	if !hostprep.IsUnsafe(err) {
+		t.Fatalf("err = %v, want hostprep.ErrUnsafe", err)
+	}
 }
