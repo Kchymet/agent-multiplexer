@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -30,18 +31,18 @@ func (s Source) verify(p *ReleaseProof, m Manifest) (map[string]string, error) {
 	if err := releasesign.Verify(key, p.Sums, p.Signature); err != nil {
 		return nil, err
 	}
-	sums, err := ParseSums(p.Sums)
+	sums, err := SignedSums(p.Sums)
 	if err != nil {
 		return nil, err
 	}
 	if err := verifyBytes(ManifestAsset, p.Manifest, sums); err != nil {
 		return nil, err
 	}
-	signed, err := ParseManifest(p.Manifest)
+	canonical, err := SignedManifest(m)
 	if err != nil {
 		return nil, err
 	}
-	if signed != m {
+	if !bytes.Equal(canonical, p.Manifest) {
 		return nil, errors.New("release does not match signed manifest")
 	}
 	return sums, nil
@@ -65,13 +66,14 @@ func (s Source) release(ctx context.Context, m Manifest, manifest []byte) (map[s
 	if err != nil {
 		return nil, nil, err
 	}
-	if manifest == nil {
-		manifest, err = s.Asset(ctx, m.Version, ManifestAsset)
-		if err != nil {
-			return nil, nil, err
-		}
+	immutable, err := s.Asset(ctx, m.Version, ManifestAsset)
+	if err != nil {
+		return nil, nil, err
 	}
-	proof := &ReleaseProof{manifest, sums, sig}
+	if manifest != nil && !bytes.Equal(manifest, immutable) {
+		return nil, nil, errors.New("latest differs from immutable manifest")
+	}
+	proof := &ReleaseProof{immutable, sums, sig}
 	table, err := s.verify(proof, m)
 	return table, proof, err
 }

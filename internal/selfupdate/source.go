@@ -19,12 +19,8 @@ const DefaultRepoURL = "https://github.com/Kchymet/agent-multiplexer"
 // server serving the same /releases/... layout).
 const RepoURLEnv = "AMUX_UPDATE_REPO_URL"
 
-const (
-	maxSmallAsset  = 1 << 20   // manifest, checksums, shim
-	maxBinaryAsset = 512 << 20 // release binary
-)
-
-// Source reads releases through GitHub's stable download URLs rather than its
+// Source uses a fixed origin without redirects when enforced. Otherwise it
+// reads releases through GitHub's stable download URLs rather than its
 // REST API: /releases/latest/download/<asset> redirects to the newest release's
 // asset and is not subject to the unauthenticated API rate limit. Only the
 // manifest is read through "latest"; every other asset is fetched from the
@@ -41,7 +37,7 @@ func DefaultSource() Source {
 }
 
 func defaultSource(enforce bool) Source {
-	url := ""
+	url := SignedOrigin
 	if !enforce {
 		url = strings.TrimSpace(envcompat.Getenv(RepoURLEnv))
 	}
@@ -71,7 +67,7 @@ func (s Source) assetURL(version, asset string) string {
 
 // Latest returns the newest release's manifest.
 func (s Source) Latest(ctx context.Context) (Manifest, error) {
-	b, err := s.get(ctx, s.latestURL(ManifestAsset), maxSmallAsset)
+	b, err := s.get(ctx, s.latestURL(ManifestAsset), MaxSmallAsset)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -89,7 +85,7 @@ func (s Source) Latest(ctx context.Context) (Manifest, error) {
 
 // Asset reads a small release asset into memory.
 func (s Source) Asset(ctx context.Context, version, asset string) ([]byte, error) {
-	return s.get(ctx, s.assetURL(version, asset), maxSmallAsset)
+	return s.get(ctx, s.assetURL(version, asset), MaxSmallAsset)
 }
 
 // Download streams a release asset to w, bounded to the binary size limit.
@@ -99,12 +95,15 @@ func (s Source) Download(ctx context.Context, version, asset string, w io.Writer
 		return err
 	}
 	defer body.Close()
-	n, err := io.Copy(w, io.LimitReader(body, maxBinaryAsset+1))
+	n, err := io.Copy(w, io.LimitReader(body, MaxBinaryAsset+1))
 	if err != nil {
 		return fmt.Errorf("download %s: %w", asset, err)
 	}
-	if n > maxBinaryAsset {
-		return fmt.Errorf("download %s: larger than %d bytes", asset, maxBinaryAsset)
+	if s.enforced() && n == 0 {
+		return fmt.Errorf("empty binary")
+	}
+	if n > MaxBinaryAsset {
+		return fmt.Errorf("download %s: larger than %d bytes", asset, MaxBinaryAsset)
 	}
 	return nil
 }
@@ -133,23 +132,11 @@ func (s Source) open(ctx context.Context, url string) (io.ReadCloser, error) {
 	req.Header.Set("User-Agent", "amux-selfupdate")
 	client := s.client()
 	if s.enforced() {
-		if req.URL.Scheme != "https" {
-			return nil, fmt.Errorf("update URL requires HTTPS")
+		if s.RepoURL != SignedOrigin || !validSignedURL(url) {
+			return nil, fmt.Errorf("invalid signed update URL")
 		}
-		base := client
-		secure := *base
-		secure.CheckRedirect = func(next *http.Request, via []*http.Request) error {
-			if next.URL.Scheme != "https" {
-				return fmt.Errorf("update redirect requires HTTPS")
-			}
-			if base.CheckRedirect != nil {
-				return base.CheckRedirect(next, via)
-			}
-			if len(via) >= 10 {
-				return fmt.Errorf("too many update redirects")
-			}
-			return nil
-		}
+		secure := *client
+		secure.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		client = &secure
 	}
 	resp, err := client.Do(req)
