@@ -12,8 +12,9 @@ import (
 )
 
 // TestTemplateSeed pins a Codex agent home's seed: config.toml and AGENTS.md are
-// copied, sessions are not, auth.json is a symlink to the user's; the trust table
-// amux writes into the copy at launch is not drift, a model change is.
+// seeded (config.toml generated from the allowlist), sessions are not, auth.json
+// is not shared; the trust table amux writes into the copy at launch is not
+// drift, a model change is.
 func TestTemplateSeed(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", filepath.Join(root, "home"))
@@ -49,8 +50,8 @@ func TestTemplateSeed(t *testing.T) {
 	if home.PreferredModel() != "gpt-5.5" {
 		t.Error("config.toml not seeded")
 	}
-	if b, err := os.ReadFile(home.ConfigPath()); err != nil || string(b) != config {
-		t.Fatalf("MCP configuration not inherited: %q, %v", b, err)
+	if b, err := os.ReadFile(home.ConfigPath()); err != nil || string(b) != string(agentConfig([]byte(config))) || strings.Contains(string(b), "mcp_servers") {
+		t.Fatalf("config.toml must be the generated allowlist, without user MCP servers: %q, %v", b, err)
 	}
 	if _, err := os.Stat(filepath.Join(sp.Dir, "AGENTS.md")); err != nil {
 		t.Error("AGENTS.md not seeded")

@@ -27,7 +27,11 @@ func Template(agentID, sessionRoot string) cfghome.Spec {
 	for _, rel := range configEntries {
 		e := cfghome.Entry{Rel: rel}
 		if rel == ConfigFile {
+			// Generated from an allowlist, never copied (agentConfig), and never
+			// promoted back over the user's own config.
+			e.Seed = func(_ cfghome.Spec, b []byte) []byte { return agentConfig(b) }
 			e.Normalize = normalizeConfig
+			e.Generated = true
 		}
 		entries = append(entries, e)
 	}

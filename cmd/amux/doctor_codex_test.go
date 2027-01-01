@@ -131,3 +131,40 @@ func TestDoctorControlInvalidSavedAndOffline(t *testing.T) {
 		t.Fatalf("doctor: %s, %v", out, err)
 	}
 }
+
+// Doctor flags a Codex agent home still holding a verbatim copy of the user's
+// config, and not a generated one; it never follows a linked config.toml.
+func TestDoctorCodexHomeHazards(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, ".amux", "codex")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(home, "config.toml")
+	write := func(s string) {
+		t.Helper()
+		_ = os.Remove(config)
+		if err := os.WriteFile(config, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("notify = [\"/Applications/Codex Computer Use.app/x\", \"turn-ended\"]\n[mcp_servers.node_repl]\ncommand = \"x\"\n")
+	if h, err := codexHomeHazards(dir, home); err != nil || strings.Join(h, ",") != "computer-use,mcp_servers,notify" {
+		t.Fatalf("hazards = %v, %v", h, err)
+	}
+	write("model = \"gpt-5.5\"\n\n[projects.\"/a\"]\ntrust_level = \"trusted\"\n")
+	if h, err := codexHomeHazards(dir, home); err != nil || len(h) != 0 {
+		t.Fatalf("generated config flagged: %v, %v", h, err)
+	}
+	outside := filepath.Join(t.TempDir(), "host.toml")
+	if err := os.WriteFile(outside, []byte("notify = [\"x\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(config)
+	if err := os.Symlink(outside, config); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := codexHomeHazards(dir, home); err == nil {
+		t.Fatal("a linked config.toml must not be followed")
+	}
+}

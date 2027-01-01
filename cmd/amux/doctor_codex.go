@@ -2,11 +2,65 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"amux/internal/amuxcfg"
+	"amux/internal/codexcfg"
 	"amux/internal/core"
 	"amux/internal/daemon"
+	"amux/internal/hostprep"
 )
+
+// reportCodexAgentHomes flags Codex agent homes whose config.toml still carries
+// host integrations (notify, computer use, plugins, MCP servers): homes seeded
+// by an amux that copied the user's config verbatim, whose agent has not been
+// launched since. A launch regenerates the file, so the remedy is a restart.
+// Reads go through the pinned session root without following links.
+func reportCodexAgentHomes() {
+	fmt.Println("\nCodex agent config")
+	agents, err := sandboxAgents("")
+	if err != nil {
+		fmt.Printf("  · not checked: %v\n", firstLine(err.Error()))
+		return
+	}
+	checked, flagged := 0, 0
+	for _, sa := range agents {
+		for _, spec := range sa.specs {
+			if spec.Kind != "codex" {
+				continue
+			}
+			hazards, err := codexHomeHazards(spec.Root, spec.Dir)
+			if err != nil {
+				continue // no home yet, or an unreadable one: nothing to report
+			}
+			checked++
+			if len(hazards) > 0 {
+				flagged++
+				fmt.Printf("  ⚠ %s: config.toml has %s — restart the agent to regenerate it\n", sa.s.ID, strings.Join(hazards, ", "))
+			}
+		}
+	}
+	if flagged == 0 {
+		fmt.Printf("  ✓ %d Codex agent home(s) carry no notify hook, computer use, plugins or MCP servers\n", checked)
+	}
+}
+
+func codexHomeHazards(sessionRoot, home string) ([]string, error) {
+	r, err := hostprep.OpenSession(sessionRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	rel, err := r.Rel(codexcfg.At(home).ConfigPath())
+	if err != nil {
+		return nil, err
+	}
+	b, err := r.ReadFile(rel)
+	if err != nil {
+		return nil, err
+	}
+	return codexcfg.AgentConfigHazards(b), nil
+}
 
 func controlOverride(c amuxcfg.Control) string {
 	if !c.OverrideSet {

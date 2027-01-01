@@ -199,11 +199,22 @@ func carryOverRollout(root *hostprep.Root, home codexcfg.Home, uuid string) erro
 	return nil
 }
 
-// PrepareLaunch pre-trusts the launch dir in the agent's own home so Codex
-// doesn't prompt to trust the folder on startup. Codex has no hook mechanism to
-// install.
+// PrepareLaunch regenerates the agent's config.toml from an allowlist of the
+// user's inference settings and trusts the launch dir in it (codexcfg
+// PrepareAgentConfigRooted). A home seeded by an
+// older amux (a verbatim copy of the user's config, with its notify hook,
+// plugins, MCP servers and trust entries) is therefore repaired on this launch.
+// The launch dir's [projects] entry is the one table amux adds: Codex's -c
+// overrides split keys on every '.', so a quoted path (agent dirs contain
+// ".local" and ".amux") cannot be passed on the command line. Codex has no hook
+// mechanism to install.
 func (h codexHarness) PrepareLaunch(root *hostprep.Root, s store.Session, dir string) error {
-	return h.home(s).TrustDirRooted(root, dir)
+	home := h.home(s)
+	if home == codexcfg.UserHome() {
+		return home.TrustDirRooted(root, dir) // no private home: never rewrite the user's
+	}
+	user, _ := os.ReadFile(codexcfg.ConfigPath()) // unreadable: generate from nothing
+	return home.PrepareAgentConfigRooted(root, user, dir)
 }
 
 // Keys are Codex's interactive bindings (see codexKeys).
