@@ -199,7 +199,10 @@ func carryOverRollout(root *hostprep.Root, home codexcfg.Home, uuid string) erro
 	return nil
 }
 
-// PrepareLaunch regenerates the agent's config.toml from an allowlist of the
+// PrepareLaunch trusts the launch dir in the agent's own home so Codex doesn't
+// prompt to trust the folder on startup. With codex.generated_config off (the
+// default) that is all it does: the legacy behavior. With it on, it
+// regenerates the agent's config.toml from an allowlist of the
 // user's inference settings and trusts the launch dir in it (codexcfg
 // PrepareAgentConfigRooted). A home seeded by an
 // older amux (a verbatim copy of the user's config, with its notify hook,
@@ -210,8 +213,10 @@ func carryOverRollout(root *hostprep.Root, home codexcfg.Home, uuid string) erro
 // mechanism to install.
 func (h codexHarness) PrepareLaunch(root *hostprep.Root, s store.Session, dir string) error {
 	home := h.home(s)
-	if home == codexcfg.UserHome() {
-		return home.TrustDirRooted(root, dir) // no private home: never rewrite the user's
+	if home == codexcfg.UserHome() || !codexcfg.GeneratedConfigEnabled() {
+		// No private home: never rewrite the user's. Or codex.generated_config
+		// is off (the default): the legacy behavior, trust the launch dir only.
+		return home.TrustDirRooted(root, dir)
 	}
 	user, _ := os.ReadFile(codexcfg.ConfigPath()) // unreadable: generate from nothing
 	return home.PrepareAgentConfigRooted(root, user, dir)

@@ -446,12 +446,33 @@ starts with an empty transcript tree, history, and caches:
 | harness | copied (config) | not copied (state) | shared (auth) |
 |---------|-----------------|--------------------|---------------|
 | claude  | `settings.json`, `settings.local.json`, `CLAUDE.md`, `keybindings.json`, `statusline-command.sh`, `commands/`, `skills/`, `agents/`, `hooks/`, `output-styles/`, `plugins/`, `.claude.json` (minus its per-project trust table) | `projects/`, `history.jsonl`, `sessions/`, `session-env/`, `shell-snapshots/`, `file-history/`, caches, `statsig/`, `todos/` | host Keychain through the scoped daemon broker on macOS; host `.credentials.json` on Linux/WSL2; optional separate account after `amux harness login` |
-| codex   | `config.toml` (generated from an allowlist, not copied: see below), `AGENTS.md`, `prompts/`, `skills/`, `rules/` | `sessions/`, `history.jsonl`, `log/`, `memories/` | `auth.json`, `.credentials.json` (MCP OAuth), `mcp-oauth-locks/` |
+| codex   | `config.toml` (copied by default; generated from an allowlist with `codex.generated_config` on: see below), `AGENTS.md`, `prompts/`, `skills/`, `rules/` | `sessions/`, `history.jsonl`, `log/`, `memories/` | `auth.json`, `.credentials.json` (MCP OAuth), `mcp-oauth-locks/` |
 
 ### Agent config.toml
 
-A Codex agent's `config.toml` is **generated**, never copied from yours. Your
-own config accumulates host integrations that must not reach an agent: a
+**Off by default.** Unless you turn on `codex.generated_config`, a Codex
+agent's `config.toml` is a verbatim copy of yours, seeded when the agent is
+created, like every other templated file. Everything in your config reaches the
+agent, host integrations included. Turn the generated config on with:
+
+```sh
+amux config set codex.generated_config on
+```
+
+amux re-reads the switch at every seed, reset, launch and promote, so you do
+not need to restart the daemon for the switch itself. The daemon must be
+running an amux build that has the setting; after installing one, run
+`amux daemon restart`. That stops the hosted agents. A running Codex keeps the
+config it loaded at startup, so relaunch each Codex agent that is running when
+you turn the switch on, for example with `amux recreate <id>`. Stopped or
+archived Codex agents get the generated file at their next start.
+`amux doctor` lists the agents that still need it. `amux config unset
+codex.generated_config` (or `set … off`) restores the legacy copy: launches
+stop regenerating, and `amux harness sandbox reset <id> config.toml` re-copies
+your config verbatim.
+
+With the switch on, a Codex agent's `config.toml` is **generated**, not copied
+from yours. Your own config accumulates host integrations that must not reach an agent: a
 `notify` hook that forwards every turn to a desktop app (and from there to your
 phone), a `[desktop]` section, computer-use and browser plugins that drive your
 desktop, plugin marketplaces, MCP servers bundled with desktop apps, and
@@ -485,15 +506,24 @@ older amux (a verbatim copy) is repaired when it next starts, and anything
 written into the copy meanwhile (by the agent or by Codex) is discarded.
 `amux harness sandbox reset <id> config.toml` regenerates it too, and
 `amux harness sandbox promote` refuses it: the copy is a subset of your config
-and must never overwrite it. `amux doctor` lists any Codex agent home whose
-`config.toml` still carries `notify`, computer use, `[desktop]`, plugins,
-marketplaces or MCP servers. Restart that agent to regenerate it.
+and must never overwrite it. This protection holds after you turn the switch
+off: promote refuses any agent copy that starts with amux's generated-file
+header, so a file generated earlier can never replace your config.
+
+`amux doctor` always runs the check, whatever the switch says. It lists any
+Codex agent home whose `config.toml` still carries `notify`, computer use,
+`[desktop]`, plugins, marketplaces or MCP servers. With the switch on, the
+remedy is to restart that agent. With it off, doctor shows the `amux config
+set codex.generated_config on` command first.
 
 ### MCP inheritance
 
-Claude agents inherit user-level `mcpServers` from `.claude.json`. **Codex
-agents inherit no MCP servers** from your `config.toml` (see above); amux does
-not translate MCP definitions between harnesses.
+Claude agents inherit user-level `mcpServers` from `.claude.json`. By default
+(`codex.generated_config` off) Codex agents inherit `[mcp_servers.*]` from your
+`config.toml`, including server URLs, commands, environment settings and tool
+policies. With `codex.generated_config` on, **Codex agents inherit no MCP
+servers** (see above). amux does not translate MCP definitions between
+harnesses.
 
 *Proposal (not implemented):* if an agent legitimately needs one of your Codex
 MCP servers, a future amux setting could name the servers to carry over, for
@@ -502,8 +532,9 @@ empty, copy only the named `[mcp_servers.<name>]` tables and their subtables,
 and `amux doctor` would list what is opted in. Until then, no user MCP server
 reaches a Codex agent.
 
-amux still shares Codex MCP OAuth credentials with agent homes (ready for the
-opt-in above); with no user MCP servers inherited, agents do not use them today.
+amux shares Codex MCP OAuth credentials with agent homes in both modes. With
+the generated config on, no user MCP server is inherited, so agents do not use
+those credentials.
 For Codex MCP servers authenticated with OAuth, such as Linear, the file-backed
 login lives in `$CODEX_HOME/.credentials.json`, separately from the account
 login in `auth.json`. amux shares this file and the `mcp-oauth-locks/` directory,
@@ -515,8 +546,11 @@ inside the sandbox; amux does not export keyring secrets into files.
 
 For Codex and legacy Claude auth, missing shared credential links are added at the next launch, including for
 existing agents and logins completed after an agent was created. Existing config
-edits and private credential files are preserved. A Codex agent's `config.toml`
-is regenerated at every launch (see [Agent config.toml](#agent-configtoml)).
+edits and private credential files are preserved. By default, to update an
+existing Codex agent's MCP definitions, use
+`amux harness sandbox reset <id> config.toml` (this resets the whole config
+file), then relaunch. With `codex.generated_config` on, the file is
+regenerated at every launch instead (see [Agent config.toml](#agent-configtoml)).
 For a detached MCP credential, use
 `amux harness sandbox reset <id> .credentials.json`, then relaunch the agent.
 Existing private lock directories are overlaid with the shared directory inside
@@ -714,13 +748,13 @@ next scan, but one with a `settings.json` edit still pending from before this
 change shows once as `conflict`, not `agent-changed`.
 
 Codex needs nothing extra. Its blocking startup prompts are already handled at
-launch: trust for the launch directory is written into the generated `config.toml`, the update
+launch: trust for the launch directory is written into the private `config.toml`, the update
 check is turned off (`check_for_update_on_startup=false`), and approvals are
 preset to **Approve for me**. Its other `[notice]` acknowledgements (the
 full-access warning, model-migration prompts) only appear with
-`danger-full-access` or after a model migration. amux does not carry your
-`[notice]` acknowledgements into an agent's generated `config.toml`, and an
-agent's own are discarded at its next launch.
+`danger-full-access` or after a model migration. With `codex.generated_config`
+on, amux does not carry your `[notice]` acknowledgements into an agent's
+generated `config.toml`, and the agent's own are discarded at its next launch.
 
 ## Why a copy, not a mount
 

@@ -7,6 +7,9 @@ Settings:
                                         applies the next time the dashboard opens
   codex.control app-server|pty          the daemon's Codex rollout selection (default pty;
                                         daemon restart required; AMUX_CODEX_CONTROL overrides)
+  codex.generated_config on|off         generate each Codex agent's config.toml from an
+                                        allowlist of your inference settings instead of
+                                        copying yours (default off; next agent launch)
   goal.auto_resume on|off               a restarted goal coordinator resumes an active or
                                         waiting goal (default on; read at daemon start)
   update.auto on|off                    automatic amux self-update (default on;

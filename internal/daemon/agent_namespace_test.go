@@ -16,6 +16,7 @@ import (
 
 	"amux/internal/access"
 	"amux/internal/claudecfg"
+	"amux/internal/codexcfg"
 	"amux/internal/core"
 	"amux/internal/launchenv"
 	"amux/internal/panespec"
@@ -271,6 +272,13 @@ if amux agent done; then exit 29; fi
 	}
 	if _, ok := core.SessionHookState(peer.ID, peer.ClaudeID); ok {
 		t.Fatal("hook spoofing affected peer activity")
+	}
+	if own.Agent == "codex" {
+		// codex.generated_config is explicitly on for the real Codex launch
+		// (prepareSurfaceRuntime): the launch must have written the generated file.
+		if b, err := os.ReadFile(filepath.Join(codexcfg.AgentHome(own.Dir), codexcfg.ConfigFile)); err != nil || !codexcfg.IsGeneratedAgentConfig(b) {
+			t.Fatalf("launch with codex.generated_config on did not generate config.toml: %v\n%s", err, b)
+		}
 	}
 	cancel()
 	<-stopped

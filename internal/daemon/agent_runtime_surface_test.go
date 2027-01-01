@@ -129,9 +129,14 @@ func prepareSurfaceRuntime(t *testing.T, mode string, own *store.Session, script
 		}
 		target := filepath.Join(binDir, "codex-package")
 		copyRuntime(t, source, target)
-		// An agent's config.toml is regenerated from an allowlist at launch and
-		// never carries a provider, so the synthetic provider travels as launch-only
-		// -c overrides through a wrapper around the pinned binary.
+		// Run the real Codex with codex.generated_config explicitly on (it ships
+		// off), so the launch regenerates config.toml from the allowlist. That file
+		// never carries a provider, so the synthetic provider travels as
+		// launch-only -c overrides through a wrapper around the pinned binary.
+		generated := true
+		if err := amuxcfg.SetCodexGeneratedConfig(&generated); err != nil {
+			t.Fatal(err)
+		}
 		wrapper := filepath.Join(target, "bin", "codex-fixture")
 		script := fmt.Sprintf("#!/bin/sh\nexec %q -c 'model_provider=\"fixture\"' -c 'model_providers.fixture={name=\"fixture\",base_url=\"%s\",wire_api=\"responses\",requires_openai_auth=false}' \"$@\"\n",
 			filepath.Join(target, "bin", "codex"), r.server.URL+"/v1")

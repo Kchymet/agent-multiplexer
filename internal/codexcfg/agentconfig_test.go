@@ -243,6 +243,7 @@ func TestGeneratedConfigNeverFlowsBack(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", filepath.Join(root, "home"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	setGeneratedConfig(t, true)
 	user := filepath.Join(root, "home", ".codex")
 	t.Setenv("CODEX_HOME", user)
 	if err := os.MkdirAll(user, 0o700); err != nil {

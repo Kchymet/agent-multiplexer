@@ -123,6 +123,12 @@ type Entry struct {
 	// because the copy is gone, would destroy the user's own configuration.
 	// Only for a file entry, and only with Seed set.
 	Generated bool
+	// RefusePromote, when set, vets the agent's copy before Promote writes it
+	// over the template; a non-nil error refuses the promote and leaves the
+	// template untouched. Codex uses it to keep a copy that amux generated
+	// while codex.generated_config was on from being promoted over the user's
+	// own config after the switch is turned off. Only for a file entry.
+	RefusePromote func(copy []byte) error
 }
 
 // Status classifies one path's divergence between the agent's copy and the
@@ -735,6 +741,11 @@ func Promote(sp Spec, rel string) error {
 	case err != nil:
 		return err
 	default:
+		if e.RefusePromote != nil && e.Rel == rel {
+			if err := e.RefusePromote(b); err != nil {
+				return err
+			}
+		}
 		if e.Merge != nil && e.Rel == rel {
 			cur, _ := os.ReadFile(dst)
 			if b, err = e.Merge(sp, cur, b); err != nil {

@@ -14,10 +14,20 @@ import (
 // reportCodexAgentHomes flags Codex agent homes whose config.toml still carries
 // host integrations (notify, computer use, plugins, MCP servers): homes seeded
 // by an amux that copied the user's config verbatim, whose agent has not been
-// launched since. A launch regenerates the file, so the remedy is a restart.
+// launched since. It always runs, whatever codex.generated_config says: with
+// the switch on a launch regenerates the file, so the remedy is a restart; with
+// it off (the default) the report says how to enable it.
 // Reads go through the pinned session root without following links.
 func reportCodexAgentHomes() {
 	fmt.Println("\nCodex agent config")
+	enabled := codexcfg.GeneratedConfigEnabled()
+	remedy := "restart the agent to regenerate it"
+	if enabled {
+		fmt.Printf("  · %s on: agent config.toml is generated from an allowlist at every launch\n", amuxcfg.CodexGeneratedConfigKey)
+	} else {
+		fmt.Printf("  · %s off (default): agent config.toml is a verbatim copy of your own\n", amuxcfg.CodexGeneratedConfigKey)
+		remedy = "enable `amux config set " + amuxcfg.CodexGeneratedConfigKey + " on`, then restart the agent to regenerate it"
+	}
 	agents, err := sandboxAgents("")
 	if err != nil {
 		fmt.Printf("  · not checked: %v\n", firstLine(err.Error()))
@@ -36,7 +46,7 @@ func reportCodexAgentHomes() {
 			checked++
 			if len(hazards) > 0 {
 				flagged++
-				fmt.Printf("  ⚠ %s: config.toml has %s — restart the agent to regenerate it\n", sa.s.ID, strings.Join(hazards, ", "))
+				fmt.Printf("  ⚠ %s: config.toml has %s — %s\n", sa.s.ID, strings.Join(hazards, ", "), remedy)
 			}
 		}
 	}
