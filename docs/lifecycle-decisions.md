@@ -2,6 +2,8 @@
 
 ## Curated view
 
+[LC-012](#lc-012) records three deferred questions about decision evidence and remote authority.
+
 [LC-010](#lc-010) approves required stored types and corrects [LC-009](#lc-009). Carry forward existing enrollments by incarnation. Only confirmed absence becomes ad hoc. Keep peer version mismatch and 30 complete UTC days for service DORA. [LC-008](#lc-008) is historical.
 
 [LC-007](#lc-007) requires future UX coverage for every type and artifact operation on dashboard, CLI, web and Android.
@@ -79,3 +81,7 @@ Never rewrite or remove an entry. Append clarifications, supersessions and rever
 ### LC-011
 
 - **2027-01-01 · clarification of [LC-010](#lc-010).** Maintainer decision `d-w6aydslook` on `it-e4f981d5` preserves active and archived enrollments. Following independent review by `b2d2c0` (`it-6083c969`), [PR #379](https://github.com/Kchymet/agent-multiplexer/pull/379) specifies host-only non-default creation and one-way enrollment. Retyping would bypass immutable lifecycle obligations. Require mutual version negotiation to prevent silent type loss. No new permissions or approval gate.
+
+### LC-012
+
+- **2027-01-01 · transfer only.** The maintainer transferred `it-2f5dfa98`, `it-1b773d34` and `it-dbe79b07` from archived `d1a693` via coordinator `bc9ac6`. [PR #379](https://github.com/Kchymet/agent-multiplexer/pull/379) separates [provisional recommendations](lifecycle-follow-ups.md) from existing consent, access and retention rules. Reassess after the type model lands so metadata visibility cannot imply evidence access. No new decisions, grants or retention changes.

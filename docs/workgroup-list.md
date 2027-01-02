@@ -42,3 +42,5 @@ Current snapshots can carry supervision and watched PRs. [Service metrics and re
 - Test old client/new server and the reverse, malformed updates, isolated mismatch and successful reconnect after upgrade. Deny Direct, provider and restricted-session attempts at non-default creation or enrollment, and host retyping, with no writes or runtime effects.
 
 **Delivery** — CLI and native dashboard first, then web, then Android. Keep one stack ready at a time. The coordinator arranges independent review by `b2d2c0` for each stack before maintainer merge. Route side effects only through change management (PR → CI → review → maintainer merge → pipeline).
+
+[Deferred questions about decision evidence and remote authority](lifecycle-follow-ups.md) remain outside this display and type change.
