@@ -88,14 +88,6 @@ func migrateIncarnations(q querier) error {
 	return err
 }
 
-// hasIncarnations reports whether the sessions table has the incarnation
-// column (one schema read; see openMigrated).
-func (d *DB) hasIncarnations() (bool, error) {
-	var n int
-	err := d.sql.QueryRow(`SELECT count(*) FROM pragma_table_info('sessions') WHERE name='incarnation'`).Scan(&n)
-	return n > 0, err
-}
-
 // backfillIncarnations repairs rows an older binary inserted (with the
 // column's empty-string default) after the migration. Normal opens stay read-only: the
 // probe is a read, and only a store that needs it takes the write reservation.

@@ -184,11 +184,11 @@ func (d *DB) openMigrated(path string) (bool, error) {
 			_ = d.Close()
 			return false, err
 		}
-		// The version cannot tell a current store from a pre-incarnation
-		// schema-3 file restored over this path since it was migrated: the
-		// column is additive within version 3 so older binaries keep opening
-		// it. Without the column, take the full migration path again.
-		if present, err := d.hasIncarnations(); err != nil {
+		// A restored file can have the same version but lack additive schema.
+		var present bool
+		if err := d.sql.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name='incarnation')
+ AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='preserve_wait_boundary')
+ AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='wait_boundary')`).Scan(&present); err != nil {
 			_ = d.Close()
 			return false, err
 		} else if !present {

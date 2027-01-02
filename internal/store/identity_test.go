@@ -363,6 +363,8 @@ func writePreIncarnationV3(t *testing.T, path string) {
 		`DROP TRIGGER project_archive`,
 		`DROP TRIGGER lifecycle_restore`,
 		`DROP TRIGGER lifecycle_delete`,
+		`DROP TRIGGER preserve_wait_boundary`,
+		`DROP TABLE wait_boundary`,
 		`DROP INDEX idx_sessions_no_incarnation`,
 		`ALTER TABLE sessions DROP COLUMN incarnation`,
 		`PRAGMA journal_mode=DELETE`,

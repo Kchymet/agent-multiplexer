@@ -19,6 +19,19 @@ CREATE INDEX IF NOT EXISTS project_expiry ON project_v1(at);
 CREATE TABLE IF NOT EXISTS project_floor(id INTEGER PRIMARY KEY, cutoff INTEGER NOT NULL);
 INSERT OR IGNORE INTO project_floor VALUES(1,0);
 
+-- Keep a boundary when restore or rearchive would erase it. The current
+-- archive is read directly, including legacy archives predating the trigger.
+-- A missing timestamp conservatively suppresses waits up to restore.
+CREATE TABLE IF NOT EXISTS wait_boundary(
+ incarnation TEXT NOT NULL, through_at INTEGER NOT NULL, stop_at INTEGER NOT NULL,
+ PRIMARY KEY(incarnation,through_at)) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS preserve_wait_boundary AFTER UPDATE OF archived,archived_at ON sessions
+WHEN old.archived=1 AND (new.archived=0 OR old.archived_at<>new.archived_at) BEGIN
+ INSERT OR IGNORE INTO wait_boundary VALUES(old.incarnation,
+ CASE WHEN old.archived_at>0 THEN old.archived_at ELSE cast(unixepoch('subsec')*1000 AS INTEGER) END,
+ max(1,old.archived_at));
+END;
+
 CREATE TRIGGER IF NOT EXISTS project_move AFTER UPDATE OF root_id ON sessions
 WHEN new.root_id<>old.root_id BEGIN
  UPDATE sessions SET metric_since=cast(unixepoch('subsec')*1000 AS INTEGER) WHERE id=new.id;
@@ -55,6 +68,9 @@ func (d *DB) MetricSessions() ([]MetricSession, error) {
 func (d *DB) ExpireMetrics(cut int64) error {
 	return d.writeTx(func(q querier) error {
 		if _, err := q.Exec("UPDATE project_floor SET cutoff=max(cutoff,?) WHERE id=1", cut); err != nil {
+			return err
+		}
+		if _, err := q.Exec("DELETE FROM wait_boundary WHERE (incarnation,through_at) IN (SELECT incarnation,through_at FROM wait_boundary WHERE through_at<(SELECT cutoff FROM project_floor WHERE id=1) LIMIT 4096)"); err != nil {
 			return err
 		}
 		if _, err := q.Exec("DELETE FROM delivery_v1 WHERE (at,fact) IN (SELECT at,fact FROM delivery_v1 WHERE at<(SELECT cutoff FROM project_floor WHERE id=1) ORDER BY at LIMIT 4096)"); err != nil {
@@ -104,16 +120,28 @@ func (d *DB) MetricFacts(cut, now int64) ([]w.Row, error) {
 const MetricReadLimit = 250000
 
 func (d *DB) ScopedMetricFacts(cut, now int64, agent, group string) ([]w.Row, error) {
+	// The CLI can open an older v4 store read-only before the first writable
+	// migration. In that case only the current archive is available.
+	var history bool
+	if err := d.sql.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='wait_boundary')`).Scan(&history); err != nil {
+		return nil, err
+	}
+	// For each ask use the first subsequent archive of either incarnation.
+	// This also caps facts reconstructed after the session was restored.
+	boundary := `SELECT max(1,s.archived_at) AS stop_at WHERE s.archived=1
+ UNION ALL SELECT max(1,r.archived_at) WHERE r.archived=1`
+	if history {
+		boundary += ` UNION ALL SELECT stop_at FROM wait_boundary
+ WHERE incarnation IN (p.agent,p.root) AND through_at>=p.at`
+	}
 	rows, err := d.sql.Query(`SELECT s.id,r.id,p.kind,p.at,p.entity,p.value,
- CASE WHEN s.archived=1 OR r.archived=1 THEN
- min(CASE WHEN s.archived=1 THEN max(1,s.archived_at) ELSE 9223372036854775807 END,
- CASE WHEN r.archived=1 THEN max(1,r.archived_at) ELSE 9223372036854775807 END)
+ CASE WHEN p.kind=? THEN (SELECT coalesce(min(stop_at),0) FROM (`+boundary+`))
  ELSE 0 END FROM project_v1 p
  JOIN sessions s ON s.incarnation=p.agent JOIN sessions r ON r.incarnation=p.root
  WHERE s.incarnation<>'' AND r.incarnation<>'' AND r.id=coalesce(nullif(s.root_id,''),s.id) AND r.root_id=''
  AND (?='' OR s.id=?) AND (?='' OR r.id=?)
  AND p.at>=s.metric_since AND p.at BETWEEN max(?,(SELECT cutoff FROM project_floor WHERE id=1)) AND ?
- ORDER BY p.at DESC,p.kind DESC,s.id DESC LIMIT ?`, agent, agent, group, group, cut, now, MetricReadLimit)
+ ORDER BY p.at DESC,p.kind DESC,s.id DESC LIMIT ?`, w.Ask, agent, agent, group, group, cut, now, MetricReadLimit)
 	if err != nil {
 		return nil, err
 	}
