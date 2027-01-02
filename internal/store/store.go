@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -583,21 +584,72 @@ func (d *DB) Repo(name string) (Repo, bool, error) {
 }
 
 func (d *DB) DeleteRepo(name string) error {
-	if err := d.CheckProjectRepo(name); err != nil {
-		return err
-	}
-	tx, err := d.sql.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM coordinator_repo_grants WHERE repo=?`, name); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM repos WHERE name=?`, name); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return d.DeleteRepoWithHome(name, nil)
+}
+
+// DeleteRepoWithHome serializes untracking with raises, session assignment and
+// grant changes. Stage may only move files reversibly. The caller must undo
+// those moves on any error, including a failed commit.
+func (d *DB) DeleteRepoWithHome(name string, stage func(Repo, Session) error) error {
+	return d.writeTx(func(q querier) error {
+		var r Repo
+		if err := q.QueryRow(`SELECT name,source,git_dir FROM repos WHERE name=?`, name).Scan(&r.Name, &r.Source, &r.GitDir); err != nil {
+			return err
+		}
+		if err := checkProjectRepo(q, name); err != nil {
+			return err
+		}
+		id := RepoHomeID(name)
+		home, ok, err := getSession(q, id)
+		if err != nil {
+			return err
+		}
+		if ok && home.Role() != RoleRepo {
+			return fmt.Errorf("repo home %q belongs to another session", id)
+		}
+		if err := (ItemDisposition{}).apply(q, id); err != nil {
+			return err
+		}
+		rows, err := q.Query(`SELECT id,root_id,repo FROM sessions WHERE root_id<>'' ORDER BY created`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var users []string
+		for rows.Next() {
+			var member, parent, repos string
+			if err := rows.Scan(&member, &parent, &repos); err != nil {
+				return err
+			}
+			if parent == id {
+				return fmt.Errorf("repo home %q still has child %q", id, member)
+			}
+			if slices.Contains(SplitRepos(repos), name) {
+				users = append(users, member)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(users) > 0 {
+			return fmt.Errorf("repo %q is in use by: %s\n  delete those first (amux rm <id>)", name, strings.Join(users, ", "))
+		}
+		if ok {
+			if err := deleteRow(q, id); err != nil {
+				return err
+			}
+		}
+		if _, err := q.Exec(`DELETE FROM coordinator_repo_grants WHERE repo=?`, name); err != nil {
+			return err
+		}
+		if _, err := q.Exec(`DELETE FROM repos WHERE name=?`, name); err != nil {
+			return err
+		}
+		if stage != nil {
+			return stage(r, home)
+		}
+		return nil
+	})
 }
 
 // ---- sessions ------------------------------------------------------------
@@ -665,18 +717,10 @@ func (d *DB) SetClaudeID(id, claudeID string) error {
 
 // SetArchivedFlag updates a session's archived flag and its archive timestamp
 // together (one statement, so the pair can't tear).
-//
-// Archiving a session carries the active items in its inbox (a coordinator's
-// received items) over to the global inbox, in the same transaction: an
-// archived recipient can no longer act on them, and an item is never lost.
-// Archiving a workgroup (its coordinator) also closes the workgroup's
-// active fyi items (closeWorkgroupFYIs), in the same transaction: information about
-// finished work needs no action. Follow-ups, risks, outstanding work and
-// decisions stay open, labelled by their archived source where they are read.
 func (d *DB) SetArchivedFlag(id string, archived bool, archivedAt int64) error {
-	return d.archiveWithPolicy(id, archived, archivedAt, nil)
+	return d.archiveWithPolicy(id, archived, archivedAt, nil, ItemDisposition{})
 }
-func (d *DB) archiveWithPolicy(id string, archived bool, archivedAt int64, override *RetirementOverride) error {
+func (d *DB) archiveWithPolicy(id string, archived bool, archivedAt int64, override *RetirementOverride, p ItemDisposition) error {
 	if !archived {
 		_, err := d.sql.Exec(`UPDATE sessions SET archived=?, archived_at=? WHERE id=?`, b2i(archived), archivedAt, id)
 		return err
@@ -689,33 +733,15 @@ func (d *DB) archiveWithPolicy(id string, archived bool, archivedAt int64, overr
 			return err
 		}
 		now := Now()
-		// Close the workgroup's active fyi items before carrying the rest over,
-		// so a carry-over never reopens an fyi that is about to close.
-		if err := closeWorkgroupFYIsOf(q, id, now); err != nil {
+		if err := p.apply(q, id); err != nil {
 			return err
 		}
 		return carryOverItems(q, id, "recipient archived", now)
 	})
 }
 
-// closeWorkgroupFYIsOf runs closeWorkgroupFYIs when id is a workgroup's
-// coordinator.
-func closeWorkgroupFYIsOf(q querier, id string, now int64) error {
-	var s Session
-	var flag int64
-	err := q.QueryRow(`SELECT `+sessionCols+` FROM sessions WHERE id=?`, id).
-		Scan(&s.ID, &s.RootID, &s.Name, &s.Agent, &s.Model, &s.Mode,
-			&s.Repo, &s.Branch, &s.Dir, &s.ClaudeID, &s.Prompt, &s.Created, &s.Scope, &flag, &s.ArchivedAt)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if s.Role() != RoleCoordinator {
-		return nil
-	}
-	return closeWorkgroupFYIs(q, id, now)
+func (d *DB) ArchiveWithItems(id string, at int64, p ItemDisposition) error {
+	return d.archiveWithPolicy(id, true, at, nil, p)
 }
 
 // SetDir updates a session's sandbox dir (filled in for a workgroup root that
@@ -756,9 +782,12 @@ func scanSessions(rows *sql.Rows) ([]Session, error) {
 const sessionCols = `id,root_id,name,agent,model,mode,repo,branch,dir,claude_id,prompt,created,scope,archived,archived_at`
 
 func (d *DB) GetSession(id string) (Session, bool, error) {
+	return getSession(d.sql, id)
+}
+func getSession(q querier, id string) (Session, bool, error) {
 	var s Session
 	var archived int64
-	err := d.sql.QueryRow(`SELECT `+sessionCols+` FROM sessions WHERE id=?`, id).
+	err := q.QueryRow(`SELECT `+sessionCols+` FROM sessions WHERE id=?`, id).
 		Scan(&s.ID, &s.RootID, &s.Name, &s.Agent, &s.Model, &s.Mode,
 			&s.Repo, &s.Branch, &s.Dir, &s.ClaudeID, &s.Prompt, &s.Created, &s.Scope, &archived, &s.ArchivedAt)
 	if err == sql.ErrNoRows {
@@ -828,11 +857,25 @@ func (d *DB) Children(rootID string) ([]Session, error) {
 
 // DeleteSession removes a single session row.
 func (d *DB) DeleteSession(id string) error {
-	tx, err := d.sql.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return d.DeleteWithItems(id, nil, ItemDisposition{})
+}
+
+// DeleteWithItems retires the group and removed members in one commit.
+func (d *DB) DeleteWithItems(id string, members []string, p ItemDisposition) error {
+	return d.writeTx(func(tx querier) error {
+		if err := p.apply(tx, id); err != nil {
+			return err
+		}
+		for _, member := range members {
+			if err := deleteRow(tx, member); err != nil {
+				return err
+			}
+		}
+		return deleteRow(tx, id)
+	})
+}
+
+func deleteRow(tx querier, id string) error {
 	if _, err := tx.Exec(`DELETE FROM coordinator_repo_grants WHERE coordinator_id=?`, id); err != nil {
 		return err
 	}
@@ -842,13 +885,14 @@ func (d *DB) DeleteSession(id string) error {
 	if _, err := tx.Exec(`DELETE FROM session_prs WHERE session_id=?`, id); err != nil && !missingTable(err) {
 		return err
 	}
+
 	if err := carryOverItems(tx, id, "recipient deleted", Now()); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM sessions WHERE id=?`, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 // NewID returns a short unique session id.

@@ -56,6 +56,11 @@ func fakeQueueDaemon(t *testing.T, rows []core.Session, perms map[string][]queue
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, r := range rows {
+		if err := db.PutSession(store.Session{ID: r.ID, RootID: r.RootID, Agent: "claude"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	d := &Daemon{answers: db, answerWake: make(chan struct{}, 1)}
 	t.Cleanup(func() { d.answers.Close() })
 	d.queueSourcesFn = func() queueSources {

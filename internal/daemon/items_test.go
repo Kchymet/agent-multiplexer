@@ -145,7 +145,10 @@ func TestArchivedCoordinatorItemsReachGlobalInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SetArchivedFlag(root.ID, true, 1); err != nil {
+	if err := db.PutSession(store.Session{ID: "next", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ArchiveWithItems(root.ID, 1, store.ItemDisposition{Handoff: "next"}); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()

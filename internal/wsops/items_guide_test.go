@@ -30,7 +30,7 @@ func TestMemberGuideRaisesItems(t *testing.T) {
 
 // Every coordinator guide makes it the triage point: resolve, escalate to the
 // global inbox, raise its own end-of-task items, and never archive with an
-// untriaged inbox without saying the items move to the global inbox.
+// untriaged inbox or unresolved asks.
 func TestCoordinatorGuideTriagesItems(t *testing.T) {
 	for _, root := range []store.Session{
 		{ID: "wg1", Name: "codex", Agent: agent.GoalRuntime, Dir: "/sandbox/wg1"},
@@ -43,9 +43,9 @@ func TestCoordinatorGuideTriagesItems(t *testing.T) {
 			"amux agent escalate <id> --note \"<why>\"",
 			"Do not escalate what you can resolve",
 			"goes up as items from you (yours go to the global inbox)",
-			"Archiving this workgroup carries every item still open or acknowledged in your inbox to the global inbox",
+			"Open and acknowledged items (including FYIs) block archive",
 			"No open item in your inbox: `amux agent items --inbox` lists none",
-			"any item still open or acknowledged in your inbox — name each in the question, and say that archiving hands it to the global inbox",
+			"any item still open or acknowledged in your inbox — name each in the question, and ask which live workgroup should own it",
 		} {
 			if !strings.Contains(flat, want) {
 				t.Errorf("%s coordinator guide lacks %q", root.Agent, want)

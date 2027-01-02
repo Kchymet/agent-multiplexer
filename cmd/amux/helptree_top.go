@@ -57,11 +57,11 @@ members).`,
 			sendSpec(),
 			addSpec(),
 			{
-				Name: "archive", Group: groupWork, Args: "<id> [--force]", run: cmdArchive,
+				Name: "archive", Group: groupWork, Args: "<id> [--force] [--handoff <id> | --withdraw]", run: cmdArchive,
 				Summary: "finish a workgroup (refuses while PRs are open)",
 				Detail: `Drops a workgroup (and its agents) or a single agent off the active rail.
 Refuses while an open pull request remains; --force overrides. amux unarchive
-puts it back.`,
+puts it back. Active items require --handoff to a live workgroup or --withdraw to dismiss them.`,
 				Flags: []flagSpec{{Name: "force", Short: "f", Usage: "archive even with an open pull request"}},
 			},
 
@@ -137,7 +137,7 @@ then the table of old spellings and what they are now.`,
 				Summary: "put an archived workgroup or agent back",
 			},
 			{
-				Name: "rm", Group: groupMore, Args: "<id> [--force]", run: cmdRm,
+				Name: "rm", Group: groupMore, Args: "<id> [--force] [--handoff <id> | --withdraw]", run: cmdRm,
 				Summary: "delete a workgroup or agent, its worktrees and branches",
 				Detail:  "Refuses while an open pull request remains; --force overrides.",
 				Flags:   []flagSpec{{Name: "force", Short: "f", Usage: "delete even with an open pull request"}},
@@ -155,7 +155,7 @@ target it moves into a new workgroup of its own limited to its repos.`,
 				Detail:  lifecycleHelp,
 			},
 			{
-				Name: "recreate", Group: groupMore, Args: "<id>", run: cmdRecreate,
+				Name: "recreate", Group: groupMore, Args: "<id> [--handoff <id> | --withdraw]", run: cmdRecreate,
 				Summary: "replace one runtime with current access mounts (host only)",
 				Detail:  "Stored worktree, config and transcript files are preserved.",
 			},

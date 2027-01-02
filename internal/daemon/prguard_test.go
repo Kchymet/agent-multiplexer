@@ -84,3 +84,37 @@ func TestSelfCompletionCannotForce(t *testing.T) {
 		t.Fatalf("forced self-completion = %+v", result)
 	}
 }
+func TestSelfCompletionRefusedByOpenItems(t *testing.T) {
+	session := store.Session{
+		ID: "a1", RootID: "root1", Agent: "claude",
+		Dir: t.TempDir(), ClaudeID: "pr-guard",
+	}
+	_, runtime, principals := sessionRuntimeFixture(t, session)
+	t.Cleanup(runtime.completions.close)
+	runtime.guardOpenPRs = func(context.Context, core.Action) error { return nil }
+	runtime.applyResult = func(context.Context, core.Action) (string, error) {
+		return "", &store.OpenItemsError{List: []string{"it-00000001"}}
+	}
+	result, err := runtime.dispatch(context.Background(), sessionrpc.DispatchRequest{
+		Principal: principals[session.ID],
+		RequestID: "0123456789abcdef0123456789abcdef",
+		Call: sessionrpc.Call{
+			Kind: sessionrpc.CallOperation, Route: access.RouteAction,
+			Verb: core.ActionSetArchived, ID: session.ID,
+			Fields: map[string]string{"archived": "true"},
+		},
+	})
+	if err != nil || result.Status != sessionrpc.StatusFailed || result.Code != "open_items" || result.Receipt != nil {
+		t.Fatalf("result = %+v err=%v", result, err)
+	}
+	var body core.Result
+	if err := json.Unmarshal(result.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.OK || !strings.Contains(body.Error, "it-00000001") {
+		t.Fatalf("body = %+v", body)
+	}
+	if runtime.completions.has(session.ID) {
+		t.Fatal("refused completion began a completion")
+	}
+}

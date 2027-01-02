@@ -512,7 +512,7 @@ func retireProject(q querier, id string, override *RetirementOverride) error {
 }
 
 func (d *DB) OverrideRetirement(id string, o RetirementOverride) error {
-	return d.archiveWithPolicy(id, true, Now(), &o)
+	return d.archiveWithPolicy(id, true, Now(), &o, ItemDisposition{})
 }
 
 func (d *DB) LifecycleKind(id string) (string, error) {
@@ -528,8 +528,11 @@ func (d *DB) LifecycleKind(id string) (string, error) {
 // Archive is reversible. Removing even an archived project's grant would
 // make its immutable scope impossible to restore. Delete releases the pin.
 func (d *DB) CheckProjectRepo(name string) error {
+	return checkProjectRepo(d.sql, name)
+}
+func checkProjectRepo(q querier, name string) error {
 	var used bool
-	err := d.sql.QueryRow(`SELECT EXISTS(SELECT 1 FROM coordinator_repo_grants g JOIN sessions s ON s.id=g.coordinator_id
+	err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM coordinator_repo_grants g JOIN sessions s ON s.id=g.coordinator_id
  JOIN lifecycle l ON l.token=s.incarnation WHERE l.kind='living-project' AND g.repo=?)`, name).Scan(&used)
 	if err != nil {
 		return err

@@ -93,7 +93,7 @@ func (d *Daemon) handleAction(ctx context.Context, a core.Action) core.Result {
 		// Every policy mutation still takes the gate exclusively, so the guard
 		// below cannot be crossed by one.
 		waitStart := time.Now()
-		release := d.admitSessions(id, guardSubject(ctx))
+		release := d.admitSessions(id, guardSubject(ctx), a.Fields["handoff"])
 		defer release()
 		admitted := time.Now()
 		defer func() {
@@ -110,7 +110,7 @@ func (d *Daemon) handleAction(ctx context.Context, a core.Action) core.Result {
 		// so no member is added meanwhile; if one was added before it was
 		// taken, the locked set is stale and the pass starts again.
 		waitStart := time.Now()
-		release := sync.OnceFunc(d.admitSessions(append(ids, guardSubject(ctx))...))
+		release := sync.OnceFunc(d.admitSessions(append(append([]string{}, ids...), guardSubject(ctx), a.Fields["handoff"])...))
 		defer release()
 		if creation {
 			d.creationMu.Lock()
@@ -263,12 +263,34 @@ func (d *Daemon) handleAction(ctx context.Context, a core.Action) core.Result {
 	}
 	switch a.Action {
 	case actionSessionRecreate, core.ActionRestart:
+		if a.Action == actionSessionRecreate {
+			if err := validateFields(a.Fields, "handoff", "withdraw"); err != nil {
+				return fail("session recreation accepts exactly one session id: %v", err)
+			}
+		}
 		if a.ID == "" || a.Kind != "" || a.Cwd != "" || a.Target != "" || a.Query != "" ||
-			len(a.Fields) != 0 || a.PaneID != "" || a.Tab != 0 || a.Cols != 0 || a.Rows != 0 || len(a.Data) != 0 {
+			(a.Action == core.ActionRestart && len(a.Fields) != 0) || a.PaneID != "" || a.Tab != 0 || a.Cols != 0 || a.Rows != 0 || len(a.Data) != 0 {
 			return fail("session restart/recreation accepts exactly one session id")
+		}
+		var finishRecreation func() error
+		if a.Action == actionSessionRecreate {
+			db, err := store.Open()
+			if err != nil {
+				return failErr(err)
+			}
+			defer db.Close()
+			finishRecreation, err = db.PrepareRecreation(a.ID, wsops.Disposition(a.Fields))
+			if err != nil {
+				return failErr(err)
+			}
 		}
 		if err := d.replaceSession(ctx, a.ID, a.Action == actionSessionRecreate); err != nil {
 			return fail("%v", err)
+		}
+		if finishRecreation != nil {
+			if err := finishRecreation(); err != nil {
+				return fail("runtime recreated but inbox disposition failed: %v", err)
+			}
 		}
 		d.triggerPoll()
 		r := ok()
@@ -848,6 +870,11 @@ const codeOpenPullRequests = "open_pull_requests"
 // failErr is fail("%v", err), tagging a guard refusal with its stable code.
 func failErr(err error) core.Result {
 	r := fail("%v", err)
+	var blocked *store.OpenItemsError
+	if errors.As(err, &blocked) {
+		r.Code = "open_items"
+		r.Error = blocked.Error()
+	}
 	var open *wsops.OpenPRError
 	if errors.As(err, &open) {
 		r.Code = codeOpenPullRequests

@@ -78,6 +78,14 @@ func (d *DB) SaveAnswer(a Answer, decision *items.Item, note string) error {
 		if !found || decision == nil || it.Kind != items.KindDecisionNeeded || !it.Active() || !items.IsGlobalInbox(it.Recipient) || it.Source != e.Session || it.Revision != decision.Revision || it.Raised != decision.Raised || it.Updated != decision.Updated {
 			return ErrDecisionGone
 		}
+		if err := liveOwner(q, it.Source); err != nil {
+			return ErrDecisionGone
+		}
+		if it.Workgroup != "" {
+			if err := liveOwner(q, it.Workgroup); err != nil {
+				return ErrDecisionGone
+			}
+		}
 		if err := appendDecision(q, a, it); err != nil {
 			return err
 		}
@@ -169,6 +177,19 @@ func (d *DB) SettleAnswer(a Answer, retryAt int64, reason string, now int64) err
 			Detail: reason, Suggest: "Recover the saved answer on the host with amux inbox show " + e.ID,
 			Source: e.Session, Workgroup: e.Workgroup, Recipient: items.GlobalInbox(), State: items.StateOpen,
 			Created: now, Updated: now, Raised: 1, Unnotified: true, History: []items.Event{{At: now, Host: true, Action: items.EventRaised, To: items.GlobalInbox()}}}
+		// The host owns recovery when the original destination has retired.
+		for _, id := range []string{e.Session, e.Workgroup} {
+			if id == "" {
+				continue
+			}
+			if err := liveOwner(q, id); err != nil {
+				if !errors.Is(err, errInactiveOwner) {
+					return err
+				}
+				it.OriginalSource, it.Source, it.Workgroup = e.Session, items.GlobalInbox(), ""
+				break
+			}
+		}
 		return putItem(q, it)
 	})
 }

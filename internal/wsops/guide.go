@@ -222,9 +222,10 @@ global inbox (the cross-workgroup inbox the user works from), and amux wakes the
 or polling of your own. Raise one item per distinct thing. Raising the same kind
 and title again while it is open updates that item instead of adding a
 duplicate, so re-raising after new findings is safe. ` + "`amux agent items`" + ` lists
-what you raised and its state; ` + "`amux agent items done <id>`" + ` or
-` + "`amux agent items dismiss <id> --note \"…\"`" + ` withdraws one that no longer
-applies. Name the item ids in your final message; the message alone is not the
+what you raised and its state. Before agent done, check amux agent items --raised.
+Resolve or withdraw obsolete asks with a reason. Use ` + "`amux agent items done <id> --note \"resolved by …\"`" + ` or
+` + "`amux agent items dismiss <id> --note \"…\"`" + ` for superseded requests.
+Keep the session live for continuing work until the host hands it off. Name the item ids in your final message; the message alone is not the
 record. Raise nothing when there is nothing to raise.
 `
 }
@@ -706,10 +707,9 @@ for only what you hold, ` + "`--all`" + ` to include closed ones);
   ` + "`amux agent raise --kind … --title \"…\" [--pr repo#n] [--suggest \"…\"]`" + `.
   Same kind and title updates the open item. List the item ids in your final
   report instead of burying the substance in prose.
-- **Never leave your inbox untriaged at the end of a task.** Archiving this
-  workgroup carries every item still open or acknowledged in your inbox to the
-  global inbox, so nothing is lost — but triage first (see "Wrapping up this
-  workgroup").
+- **Never leave your inbox untriaged at the end of a task.** Open and acknowledged items (including FYIs) block archive.
+  Escalation leaves ownership unchanged. Ask the host to hand off continuing
+  work to a named live workgroup before archiving members or yourself.
 `
 }
 
@@ -768,8 +768,8 @@ reason to re-check whether you are sure the work is done.
 - No outstanding work: no follow-up pending or offered, no open decision, no
   member running (`+"`amux ls --json`"+`), no unanswered user message, and
   nothing left open in the PR ledger.
-- No open item in your inbox: `+"`amux agent items --inbox`"+` lists none (each
-  was resolved, dismissed or escalated to the global inbox).
+- No open item in your inbox: `+"`amux agent items --inbox`"+` lists none.
+  Check amux agent items for active requests from the whole group too.
 
 **"Archive once every PR is merged" is the default.** When all of the above
 hold, archive without asking for confirmation. A user instruction such as
@@ -783,7 +783,7 @@ ask anyway.
 auto-archive and do not just wait — when ANY of these is true:
 - trailing questions, offered follow-ups, or open decisions;
 - any item still open or acknowledged in your inbox — name each in the
-  question, and say that archiving hands it to the global inbox;
+  question, and ask which live workgroup should own it;
 - a PR closed without merging, or the set of PRs is unclear;
 - any uncertainty at all about being done: partial results, skipped steps,
   failing CI that was merged anyway, work handed to another workgroup, a member
@@ -828,8 +828,7 @@ archived.
 Ask only in the "unsure" cases above, never merely because a PR awaits the
 user's merge. %s
 Offer exactly these options:
-- **Archive now** — archive as above. Items still open in your inbox move to the
-  global inbox. While a member PR is still open amux
+- **Archive now** — archive as above. First resolve outstanding items or arrange a host handoff. While a member PR is still open amux
   refuses; say so and leave the override to the user.
 - **Keep open: I have more work** — finish your summary, complete your goal if
   you are in goal mode and have not yet, and end the turn; the user's next

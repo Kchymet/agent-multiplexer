@@ -80,7 +80,7 @@ answer to the asking session after checking the question is still open.
 
 ## Triage your inbox (the global inbox)
 Coordinators escalate items to you, sessions outside a workgroup raise to you,
-and archiving a workgroup carries its open items to you. amux wakes you with an
+and archive requires resolution, withdrawal or explicit host handoff. amux wakes you with an
 "Overseer update" listing new items and coordinator updates (a coordinator asked
 the user, reported itself blocked, or completed its goal) — no polling.
 - `+"`amux agent items --inbox`"+` lists what you hold; `+"`amux agent items show <id>`"+`

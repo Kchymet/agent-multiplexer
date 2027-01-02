@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"amux/internal/items"
@@ -9,6 +10,20 @@ import (
 
 func raiseOK(t *testing.T, db *DB, source, wg, to string, r items.Raise, now int64) (items.Item, bool) {
 	t.Helper()
+	for _, id := range []string{wg, source} {
+		if id == "" {
+			continue
+		}
+		if _, ok, _ := db.GetSession(id); !ok {
+			s := Session{ID: id, Agent: "claude"}
+			if id != wg {
+				s.RootID = wg
+			}
+			if err := db.PutSession(s); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	r, err := r.Validate()
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +116,7 @@ func TestItemsFilters(t *testing.T) {
 	}
 }
 
-func TestArchiveCarriesActiveItemsToGlobalInbox(t *testing.T) {
+func TestArchiveHandsOffActiveItems(t *testing.T) {
 	db := openTemp(t)
 	if err := db.PutSession(Session{ID: "wg", Agent: "claude"}); err != nil {
 		t.Fatal(err)
@@ -115,14 +130,20 @@ func TestArchiveCarriesActiveItemsToGlobalInbox(t *testing.T) {
 	if _, err := db.UpdateItem(done.ID, func(it *items.Item) error { it.State = items.StateDone; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SetArchivedFlag("wg", true, 99); err != nil {
+	if err := db.PutSession(Session{ID: "next", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetArchivedFlag("wg", true, 99); err == nil || !strings.Contains(err.Error(), open.ID) || !strings.Contains(err.Error(), acked.ID) {
+		t.Fatalf("blockers: %v", err)
+	}
+	if err := db.ArchiveWithItems("wg", 99, ItemDisposition{Handoff: "next"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{open.ID, acked.ID} {
 		it, _, _ := db.Item(id)
 		last := it.History[len(it.History)-1]
 		if it.Recipient != items.GlobalInbox() || it.State != items.StateOpen || !it.Unnotified ||
-			last.Action != items.EventCarriedOver || last.From != "wg" {
+			last.Action != items.EventHandoff || last.To != "next" || it.Source != "next" || it.OriginalSource == "" {
 			t.Fatalf("%s after archive = %+v", id, it)
 		}
 	}
@@ -138,7 +159,7 @@ func TestArchiveCarriesActiveItemsToGlobalInbox(t *testing.T) {
 	}
 }
 
-func TestWorkgroupArchiveClosesActiveFYIs(t *testing.T) {
+func TestWorkgroupArchiveRequiresDispositionAcrossKinds(t *testing.T) {
 	db := openTemp(t)
 	for _, s := range []Session{{ID: "wg", Agent: "claude"}, {ID: "m1", RootID: "wg", Agent: "claude"}, {ID: "other", Agent: "claude"}} {
 		if err := db.PutSession(s); err != nil {
@@ -159,27 +180,30 @@ func TestWorkgroupArchiveClosesActiveFYIs(t *testing.T) {
 	if _, err := db.UpdateItem(acked.ID, func(it *items.Item) error { it.State = items.StateAcknowledged; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	// Kept: every other kind and another workgroup's fyi.
-	var kept []items.Item
+	// Only the foreign item survives.
+	var others []items.Item
 	for _, k := range []string{items.KindFollowUp, items.KindRisk, items.KindOutstanding, items.KindDecisionNeeded} {
 		it, _ := raiseOK(t, db, "wg", "wg", items.GlobalInbox(), items.Raise{Kind: k, Title: "kind " + k}, 5)
-		kept = append(kept, it)
+		others = append(others, it)
 	}
 	foreign, _ := raiseOK(t, db, "other", "other", items.GlobalInbox(), items.Raise{Kind: items.KindFYI, Title: "foreign"}, 6)
 
-	if err := db.SetArchivedFlag("wg", true, 99); err != nil {
+	if err := db.SetArchivedFlag("wg", true, 99); err == nil || !strings.Contains(err.Error(), acked.ID) {
+		t.Fatalf("blockers: %v", err)
+	}
+	if err := db.ArchiveWithItems("wg", 99, ItemDisposition{Withdraw: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{inWG.ID, escalated.ID, own.ID, acked.ID} {
 		it, found, _ := db.Item(id)
 		last := it.History[len(it.History)-1]
-		if !found || it.State != items.StateDone || it.Closed == 0 || it.Unnotified ||
-			last.Action != items.EventDone || last.Note != FYIClosedOnArchive || it.History[0].Action != items.EventRaised {
+		if !found || it.State != items.StateDismissed || it.Closed == 0 || it.Unnotified ||
+			last.Action != items.EventDismissed || last.Note == "" || it.History[0].Action != items.EventRaised {
 			t.Fatalf("fyi %s after workgroup archive = %+v", id, it)
 		}
 	}
-	for _, k := range kept {
-		if it, _, _ := db.Item(k.ID); !it.Active() {
+	for _, k := range others {
+		if it, _, _ := db.Item(k.ID); it.Active() {
 			t.Fatalf("%s closed by the archive: %+v", it.Kind, it)
 		}
 	}
@@ -191,7 +215,7 @@ func TestWorkgroupArchiveClosesActiveFYIs(t *testing.T) {
 	if err := db.SetArchivedFlag("wg", false, 0); err != nil {
 		t.Fatal(err)
 	}
-	if it, _, _ := db.Item(inWG.ID); it.State != items.StateDone {
+	if it, _, _ := db.Item(inWG.ID); it.State != items.StateDismissed {
 		t.Fatalf("restore reopened %+v", it)
 	}
 
@@ -203,7 +227,7 @@ func TestWorkgroupArchiveClosesActiveFYIs(t *testing.T) {
 		}
 	}
 	memberFYI, _ := raiseOK(t, db2, "m1", "wg", "wg", items.Raise{Kind: items.KindFYI, Title: "member note"}, 1)
-	if err := db2.SetArchivedFlag("m1", true, 99); err != nil {
+	if err := db2.SetArchivedFlag("m1", true, 99); err == nil {
 		t.Fatal(err)
 	}
 	if it, _, _ := db2.Item(memberFYI.ID); it.State != items.StateOpen {
@@ -211,17 +235,17 @@ func TestWorkgroupArchiveClosesActiveFYIs(t *testing.T) {
 	}
 }
 
-func TestDeleteCarriesActiveItemsToGlobalInbox(t *testing.T) {
+func TestDeleteRefusesActiveItems(t *testing.T) {
 	db := openTemp(t)
 	if err := db.PutSession(Session{ID: "wg", Agent: "claude"}); err != nil {
 		t.Fatal(err)
 	}
 	it, _ := raiseOK(t, db, "m1", "wg", "wg", items.Raise{Kind: items.KindOutstanding, Title: "half done"}, 1)
-	if err := db.DeleteSession("wg"); err != nil {
+	if err := db.DeleteSession("wg"); err == nil {
 		t.Fatal(err)
 	}
 	got, found, err := db.Item(it.ID)
-	if err != nil || !found || got.Recipient != items.GlobalInbox() {
+	if err != nil || !found || got.Recipient != "wg" {
 		t.Fatalf("after delete = %+v found=%v err=%v", got, found, err)
 	}
 }

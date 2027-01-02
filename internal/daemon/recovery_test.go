@@ -157,6 +157,7 @@ func TestRecoveryRestoreThenSend(t *testing.T) {
 
 func TestRecoveryCrashBackoff(t *testing.T) {
 	d, _, s, path := recoveryFixture(t, "")
+	putCoordinator(t, s.RootID, "claude")
 	n := 0
 	d.resolve = func(spec panespec.LaunchSpec, tab int) (string, []string, []string, error) {
 		n++
