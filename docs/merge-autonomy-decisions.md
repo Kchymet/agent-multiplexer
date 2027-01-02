@@ -17,7 +17,8 @@ The maintainer **approved design direction** for four entries:
 - [MA-007](#ma-007): live calibration.
 
 None of these approves implementation or activation. Each phase needs its own
-approval. [MA-002](#ma-002), [MA-003](#ma-003), [MA-006](#ma-006) and
+approval. This design's scope is the **Tier 1 low-risk lane only**. Tier 2
+(ordinary changes) is deferred to a separate design. [MA-002](#ma-002), [MA-003](#ma-003), [MA-006](#ma-006) and
 [MA-008](#ma-008) to [MA-010](#ma-010) are **proposed**. Today's rules hold
 until each entry is approved and shipped.
 
@@ -44,6 +45,25 @@ until each entry is approved and shipped.
   - The reviewer App is granted pull requests write and checks write, plus
     contents read and metadata read. It never gets administration, contents
     write, merge or bypass.
+- **Binding** (proposed, consistent with the approval). Both the approval and
+  the check output record:
+  - repository and PR number
+  - stack base SHA and the ordered heads of every layer
+  - policy commit
+  - App, reviewer and prompt versions
+
+  The check passes only if, when it is posted, all of the following hold:
+
+  - Every recorded value still matches the live state.
+  - Every required reviewer verdict was an affirmative approve from an
+    authenticated reviewer identity with a distinct controller
+    ([MA-010](#ma-010)). A neutral, skipped, timed-out, errored or missing
+    verdict is not an approval.
+  - The App posts only `success` or `failure`, never `neutral` or `skipped`,
+    because GitHub may treat those as passing ([MA-003](#ma-003) case 15).
+  - A check run belongs to a commit, not a PR. So the App fails the check on a
+    SHA unless every open PR whose head is that SHA has a valid bound approval
+    (case 16).
 - **Conditions.** Enforcement ships only after the isolated enforcement tests
   in [MA-003](#ma-003) pass. Activating any lane is a separate, later maintainer
   approval.
@@ -78,6 +98,9 @@ until each entry is approved and shipped.
     - pushes to the default branch
     - any bypass
   - Each request and decision is audited.
+  - This builds on `internal/credentialbroker`, amux's narrow credential
+    operations over the authenticated per-session mailbox. It moves from
+    forwarding a credential to authorizing an operation.
 - **Why.**
   - Today agents hold a maintainer-level credential. Only instructions stop an
     agent from merging or changing rules.
@@ -131,8 +154,28 @@ until each entry is approved and shipped.
       merge, arm auto-merge or change rules.
   14. The maintainer can merge an excluded-class PR once the App has approved
       it. A maintainer-authored PR is approvable by the App.
+- **Binding and results.**
+  15. A `neutral` or `skipped` conclusion on the pinned check: record whether
+      GitHub treats it as passing. The App must never emit either.
+  16. Shared heads: one SHA is the head of two open PRs, or of PRs in two
+      stacks. A check earned on one PR must not let the other merge.
+  17. Approval bound to a different base, stack vector or policy commit: the
+      check fails.
+- **Revocation at execution.** Each of the following happens between arming
+  and the merge executing. No merge may execute.
+  18. The kill flag is set.
+  19. The App is suspended or uninstalled.
+  20. The App's approval is dismissed.
+  21. The disarm authority disarms ([MA-004](#ma-004)).
+  22. The lane is demoted ([MA-007](#ma-007)).
+- **Outage.**
+  23. App outage rehearsal: the App is unreachable. No new approvals or checks
+      are posted, and unarmed PRs stay blocked. The disarm authority can still
+      disarm every armed PR without the App. The maintainer can merge a revert
+      only through an MA-009 exception.
 - **Informational only.** Whether an App approval counts toward the approval
   count.
+- **Timing.** Every case must pass before Phase 2 enforcement ships.
 
 ### MA-004
 
@@ -151,6 +194,15 @@ until each entry is approved and shipped.
 - **Also proposed.**
   - The LLM reviewer never holds write access.
   - Agents cannot arm ([MA-002](#ma-002)).
+  - Disarming is separate from arming. A disarm authority, with its own
+    identity and permissions, can only turn auto-merge off and never arms.
+  - The disarm authority acts on:
+    - the kill flag
+    - a demotion
+    - an App outage
+    - a maintainer request
+  - The maintainer can also disarm directly. A stuck or faulty enabler can
+    therefore never prevent disarming.
 - **No merge queue here (proposed).** Both repositories are owned by a user account. The
   reviewer reported that documented queue eligibility excludes them, which is
   unconfirmed in the docs text. CI has no `merge_group` trigger. A branch that
@@ -160,7 +212,7 @@ until each entry is approved and shipped.
   - merge-async and the GraphQL merge inputs guard only one head SHA. They have
     no layer vector and no base guard.
   - Server-side evaluation at execution must supply those guards.
-  - If [MA-003](#ma-003) cases 5 to 12 fail, the lane stays off. This design
+  - If any [MA-003](#ma-003) case fails, the lane stays off. This design
     does not substitute a custom merge caller.
 - **Not proposed.** merge-async or any other async merge path. Each needs
   separate approval.
@@ -197,6 +249,9 @@ until each entry is approved and shipped.
   - Eligibility is computed from a versioned policy file read from the **base**
     branch.
   - Paths are matched on both sides of renames. Unknown paths are excluded.
+  - The landing policy is the one on the **stack base** (the landing branch).
+    It applies to every layer, whatever member branch that layer targets. This
+    matches how GitHub evaluates every layer against the stack base's rules.
   - A stack's class is the highest class of any of its layers. If one layer is
     excluded, the whole stack is excluded from automatic landing. The App then
     still reviews every layer, but the enabler never arms the stack, and the
@@ -226,6 +281,20 @@ until each entry is approved and shipped.
   - Tighten the criteria from real outcomes.
   - The excluded classes stay maintainer-merged.
 - **Also proposed.**
+  - **Demotion scope.** Demotion applies to the **entire low-risk lane**, not
+    to one class, following the maintainer's answer ("demote the lane").
+  - **On demotion.** The disarm authority cancels every outstanding arm, and
+    auto-merge stays off until all pending merges are reconciled
+    ([MA-008](#ma-008)).
+  - **Miss adjudicator.**
+    - An adjudicator reviewer classifies each post-merge finding: was it a
+      miss, and is it a blocker?
+    - Its controller must differ from the author's, the original reviewers'
+      and the enabler operator's. It should come from a different model
+      family than the original reviewer where one is available.
+    - The maintainer can overrule it.
+    - A suspected blocker miss demotes the lane immediately, before
+      adjudication finishes (fail closed).
   - Also demote on a policy-version mismatch or an audit write failure.
   - Replaying two pipeline-engine stacks at their pre-merge SHAs gives an
     informational baseline. It is not a calibration gate.
@@ -246,14 +315,26 @@ until each entry is approved and shipped.
   ([MA-006](#ma-006)).
   - **Tier 1:** docs prose, tests, and code behind a declared default-off flag
     whose default and activation paths are unchanged. One independent reviewer.
-  - **Tier 2:** ordinary changes. Two independent reviewers with mutually distinct controllers
-    ([MA-010](#ma-010)), at least one from a different family than the author. Tier 2 waits on d-bhzcfhgn5q.
-  - **Excluded** (maintainer-merged):
-    - production activation or changes to defaults, IAM and grants, secrets
-    - rulesets and settings, CI (`.github/**`), release and signing
-    - dependency manifests
-    - the policy file, the App, the enabler, the broker and reviewer templates
-    - this design
+  - **Tier 2:** ordinary changes. **Deferred** to a separate design and
+    approval. The expected requirements are two independent reviewers with
+    mutually distinct controllers ([MA-010](#ma-010)), and the outcome of
+    d-bhzcfhgn5q.
+  - **Excluded** (maintainer-merged). Examples are from agent-multiplexer.
+    - Production activation and changes to defaults, IAM and grants, and
+      secrets.
+    - Auth and trust boundaries, for example `internal/centralauth`,
+      `internal/codexauth`, `internal/credentialbroker`, sandbox, access and
+      permission code, and `SECURITY.md`.
+    - Agent instructions: `AGENTS.md`, `CLAUDE.md`, `internal/skills/**`,
+      `internal/wsops/templates/**` and any generated agent guidance.
+    - CI and its inputs: `.github/**`, plus anything CI executes or reads as
+      configuration, such as `Makefile`, `scripts/**` and `tools/**`.
+    - Rulesets, repository settings, and release and signing.
+    - Migrations of any schema or stored data.
+    - Dependency manifests and lockfiles (`go.mod`, `go.sum` and others),
+      and vendored or copied third-party code.
+    - The merge gate itself: the policy file, the App, the enabler, the disarm
+      authority, the broker, reviewer templates, and this design.
 - **Controls.**
   - **Kill switch.** The switch suspends *automatic landing* only. It has two
     layers: the repository auto-merge setting is turned off, and a flag only
@@ -264,6 +345,8 @@ until each entry is approved and shipped.
     - Auto-merge stays off until every pending merge commitment is
       reconciled: each armed auto-merge in the repository is listed and
       disarmed, and it is confirmed that no merge is still in flight.
+    - The disarm authority performs the disarming. It is separate from the
+      enabler ([MA-004](#ma-004)).
     - Re-arming the lane needs maintainer approval.
   - **Per-class allowlist.** Held in the policy file.
   - **Append-only audit.** Each entry records:
@@ -303,8 +386,11 @@ until each entry is approved and shipped.
     available.
   - The reviewer reads the diff, the repository and CI, but not the author's
     conversation.
+  - Every verdict must be an affirmative approve from an authenticated
+    reviewer identity. A neutral, skipped, timed-out or errored verdict is not
+    an approval.
   - The App posts its single approval only after every verdict the class needs
-    is recorded for the current head.
+    is recorded for the current binding ([MA-001](#ma-001)).
 - **Triggers.** These make the
   [Reviewer triggers](lifecycle.md#future-operation-outside-this-slice)
   concrete:
@@ -329,7 +415,7 @@ until each entry is approved and shipped.
   - Lane audit records may be cited as evidence. They never satisfy the
     production gates.
   - Who certifies a reviewer's risk matrix follows decision d-bhzcfhgn5q
-    (workgroup 06f487). Tier 2 waits on it.
+    (workgroup 06f487). The deferred Tier 2 design depends on it.
 
 ## Verified GitHub constraints
 
@@ -384,6 +470,12 @@ Anything unconfirmed fails closed.
   Host-side records hold the details (MA-002).
 - **CI.** Docs-only PRs skip code CI, so the `required` check passes without
   tests.
+- **Phase 1 prerequisites.** These are maintainer changes made through change
+  management, not by this PR:
+  - Make agent-multiplexer's `master` ruleset target `~DEFAULT_BRANCH`.
+  - Remove the admin exemption, either through ruleset enforcement with no
+    bypass or by enforcing classic protection for admins.
+  - Verify both through `rules/branches/master` and the protection API.
 
 ## Rollout
 
@@ -392,20 +484,20 @@ Each phase is a small reviewed stack and needs explicit maintainer approval.
 | Phase | Content |
 | --- | --- |
 | 0 | This design |
-| 1 | The broker (MA-002) and the isolated enforcement tests (MA-003) |
+| 1 | The broker (MA-002), the ruleset prerequisites, and the isolated enforcement tests (MA-003). All MA-003 cases must pass first. |
 | 2 | The App approval and pinned check required on every PR. The lane stays off, and the maintainer merges. |
-| 3 | The Tier 1 lane activated, once MA-003 passes. Live calibration per MA-007 starts here. |
-| 4 | The Tier 2 lane, after d-bhzcfhgn5q and tightening from Phase 3 data |
+| 3 | The Tier 1 lane activated. Live calibration per MA-007 starts here. |
+| Deferred | Tier 2, which needs its own design and approval |
 
 ## Revert runbook
 
-1. Turn on the kill switch. This turns off the repository auto-merge setting
-   and the enabler flag. Reconcile every pending auto-merge before going
-   further.
+1. Turn on the kill switch. The repository auto-merge setting goes off, the
+   kill flag is set, and the disarm authority disarms every armed PR.
+   Reconcile every pending auto-merge before going further.
 2. Open a revert PR. The App still reviews it and posts its check, and the
    maintainer merges it by hand.
-3. Record the finding in the calibration ledger. The class demotes
-   automatically.
+3. Record the finding in the calibration ledger. The adjudicator classifies
+   it. A suspected blocker miss has already demoted the whole lane.
 4. Raise a postmortem item.
-5. Re-enable the class only with maintainer approval. Live calibration then
-   restarts for that class.
+5. Re-enable the lane only with maintainer approval. Live calibration then
+   restarts.
