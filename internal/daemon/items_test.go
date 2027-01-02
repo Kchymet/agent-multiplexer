@@ -271,3 +271,34 @@ func TestBoundedItemListTruncates(t *testing.T) {
 		t.Fatalf("bounded list = %d items truncated=%v err=%v", len(got.Items), got.Truncated, err)
 	}
 }
+
+func TestHostDispositionMovesDecisionAndFencesOldForm(t *testing.T) {
+	rows := []core.Session{{ID: "old"}, {ID: "new"}}
+	d := fakeQueueDaemon(t, rows, nil, nil, nil, nil)
+	ctx := context.Background()
+	it, _, err := d.answers.RaiseItem("old", "old", items.GlobalInbox(), items.Raise{Title: "choose", Kind: items.KindDecisionNeeded}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := d.queueSources()
+	src.inbox = readGlobalInbox
+	d.queueSourcesFn = func() queueSources { return src }
+	old := d.queueOverview(nil).Entries[0]
+	a := core.Action{Action: core.ActionItemState, ID: items.GlobalInbox(), Fields: map[string]string{core.ItemIDField: it.ID, core.ItemStateField: "dispose", "source": "old", "revision": "0", "handoff": "new"}}
+	if err := validateItemAction(access.Request{Verb: a.Action, ID: a.ID, Fields: a.Fields}); err == nil {
+		t.Fatal("restricted caller could dispose")
+	}
+	if r := d.handle(ctx, a); !r.OK {
+		t.Fatal(r)
+	}
+	o := d.queueOverview(nil)
+	if len(o.Items) != 1 || o.Items[0].Owner != "new" || o.Items[0].OriginalSource != "old" || o.Items[0].Orphaned || len(o.Entries) != 1 || o.Entries[0].Session != "new" || o.Entries[0].ID == old.ID {
+		t.Fatal(o)
+	}
+	if r := d.handle(ctx, a); r.OK {
+		t.Fatal("stale disposition accepted")
+	}
+	if r := d.acceptAnswer(ctx, old, map[string]string{core.QueueTextField: "old reply"}); r.OK {
+		t.Fatal("old reply accepted")
+	}
+}

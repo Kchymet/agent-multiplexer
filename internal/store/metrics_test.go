@@ -165,3 +165,28 @@ func TestMetricsMoveAndQuestion(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 }
+
+func TestMetricsLegacyArchiveStopsWait(t *testing.T) {
+	for _, id := range []string{"a", "g"} {
+		db, _ := metricDB(t)
+		it, _, err := db.RaiseItem("a", "g", items.GlobalInbox(), items.Raise{Kind: items.KindDecisionNeeded, Title: "choose"}, 1000)
+		lifeOK(t, err)
+		_, err = db.sql.Exec("UPDATE sessions SET archived=1,archived_at=3000 WHERE id=?", id)
+		lifeOK(t, err)
+		for _, now := range []int64{5000, 90000} {
+			rows, err := db.MetricFacts(0, now)
+			lifeOK(t, err)
+			s := w.Build(rows, 0, now).Domain
+			if s.Outstanding != 0 || s.BlockedOnMaintainerMS == nil || *s.BlockedOnMaintainerMS != 2000 {
+				t.Fatal(s)
+			}
+		}
+		lifeOK(t, db.CleanupOrphan(it.ID, "a", 0, ItemDisposition{Withdraw: true}))
+		rows, err := db.MetricFacts(0, Now()+1)
+		lifeOK(t, err)
+		s := w.Build(rows, 0, Now()+1).Domain
+		if s.Outstanding != 0 || s.BlockedOnMaintainerMS == nil || *s.BlockedOnMaintainerMS != 2000 {
+			t.Fatal(s)
+		}
+	}
+}

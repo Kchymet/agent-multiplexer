@@ -128,6 +128,7 @@ const MaxHistory = 32
 
 // Item is one upward signal. Timestamps are Unix milliseconds.
 type Item struct {
+	Orphaned bool      `json:"-"` // derived during a host inbox read, never persisted
 	Decision *Decision `json:"decision,omitempty"`
 	ID       string    `json:"id"`
 	Kind     string    `json:"kind"`

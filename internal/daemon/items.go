@@ -301,6 +301,33 @@ func (r *sessionRuntime) dispatchItems(ctx context.Context, principal access.Pri
 func (d *Daemon) handleItemAction(ctx context.Context, a core.Action) core.Result {
 	// The host acting is the user: its acknowledgments authorize the
 	// overseer's create-from-item (itemsvc.HostAcknowledged).
+	if a.Action == core.ActionItemState && a.Fields[core.ItemStateField] == "dispose" {
+		f := a.Fields
+		if err := validateFields(f, core.ItemStateField, core.ItemIDField, "source", "revision", "handoff", "withdraw", "orphan"); err != nil {
+			return failErr(err)
+		}
+		rev, err := strconv.Atoi(f["revision"])
+		if err != nil || a.ID != items.GlobalInbox() || !items.ValidID(f[core.ItemIDField]) || f["source"] == "" {
+			return fail("invalid item disposition")
+		}
+		release := d.admitSessions(a.ID, f["source"], f["handoff"])
+		defer release()
+		db, err := store.Open()
+		if err != nil {
+			return failErr(err)
+		}
+		defer db.Close()
+		apply := db.DisposeItem
+		if f["orphan"] == "true" {
+			apply = db.CleanupOrphan
+		}
+		if err := apply(f[core.ItemIDField], f["source"], rev, store.ItemDisposition{Handoff: f["handoff"], Withdraw: f["withdraw"] == "true"}); err != nil {
+			return failErr(err)
+		}
+		d.triggerPoll()
+		d.offerItemWakes()
+		return ok()
+	}
 	ctx = itemsvc.WithHost(ctx)
 	req := access.Request{Route: access.RouteAction, Verb: a.Action, ID: a.ID, Target: a.Target, Fields: a.Fields}
 	if err := validateItemAction(req); err != nil {

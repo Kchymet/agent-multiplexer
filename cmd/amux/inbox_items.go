@@ -116,7 +116,7 @@ func renderInboxSection(w io.Writer, o queue.Overview, now time.Time, skipDecisi
 		fmt.Fprintln(w, "\nitems: amux inbox ack|resolve|dismiss <item>...")
 	}
 	if c.ArchivedOrigin > 0 {
-		fmt.Fprintf(w, "%d from archived workgroups: amux inbox close-archived\n", c.ArchivedOrigin)
+		fmt.Fprintf(w, "%d orphaned: amux inbox orphans (bulk close: amux inbox close-archived)\n", c.ArchivedOrigin)
 	}
 }
 
@@ -146,7 +146,7 @@ func printInboxItem(w io.Writer, it queue.InboxItem, now time.Time) {
 	for _, l := range it.Links {
 		fmt.Fprintf(w, "      link: %s\n", oneLine(l, 200))
 	}
-	if it.Entry != "" && items.Active(it.State) {
+	if !it.Orphaned && it.Entry != "" && items.Active(it.State) {
 		fmt.Fprintf(w, "      answer: amux inbox answer %s <text>\n", it.Entry)
 	}
 }
@@ -180,7 +180,7 @@ func inboxItemShow(args []string, w io.Writer) error {
 		return nil
 	}
 	renderInboxItemFull(w, it, time.Now())
-	if it.Entry != "" && items.Active(it.State) && interactiveDecision(o) {
+	if !it.Orphaned && it.Entry != "" && items.Active(it.State) && interactiveDecision(o) {
 		return answerDecision(it, w)
 	}
 	return nil
@@ -229,7 +229,7 @@ func renderInboxItemFull(w io.Writer, it queue.InboxItem, now time.Time) {
 	}
 	if items.Active(it.State) {
 		fmt.Fprintf(w, "\nact: amux inbox ack|resolve|dismiss %s", it.ID)
-		if it.Entry != "" {
+		if !it.Orphaned && it.Entry != "" {
 			fmt.Fprintf(w, " · answer: amux inbox answer %s <text>", it.Entry)
 		}
 		fmt.Fprintln(w)
@@ -371,3 +371,76 @@ func closeArchived(o queue.Overview, kinds []string, yes, dry bool, in io.Reader
 func isItemID(s string) bool { return items.ValidID(s) }
 
 func stdinInteractive() bool { return isTerminal(os.Stdin) }
+
+func renderOrphans(w io.Writer, o queue.Overview) {
+	count := 0
+	for _, it := range o.Items {
+		if !it.Orphaned {
+			continue
+		}
+		count++
+		fmt.Fprintf(w, "%s  %s  %s  %s\n", it.ID, it.Kind, oneLine(it.From(), 100), oneLine(it.Title, 200))
+		if it.Suggest != "" {
+			fmt.Fprintf(w, "  suggested: %s\n", oneLine(it.Suggest, 200))
+		}
+		fmt.Fprintf(w, "  continuing work: amux inbox orphans %s --handoff <id>\n  no longer needed: amux inbox orphans %s --withdraw\n", it.ID, it.ID)
+	}
+	fmt.Fprintf(w, "%d orphaned item(s)\n", count)
+}
+
+// Listing is read-only. Cleanup also requires the item still to be orphaned
+// at commit. Dispose supports mixed outcomes before retiring a live owner.
+func dispositionCmd(args []string, orphans bool, w io.Writer) error {
+	if sessionContextRestricted() {
+		return errors.New("inbox disposition requires host control")
+	}
+	if orphans && len(args) == 0 {
+		o, err := readQueue(false)
+		if err != nil {
+			return err
+		}
+		renderOrphans(w, o)
+		if o.ItemsTruncated || len(o.Errors) > 0 {
+			return fmt.Errorf("partial inbox read: %v", o.Errors)
+		}
+		return nil
+	}
+	id, fields, err := retirementArgs(args, false)
+	if err != nil {
+		return err
+	}
+	if !items.ValidID(id) || len(fields) == 0 {
+		return usagef("expected <item> --handoff <id> or <item> --withdraw")
+	}
+	c, err := dial()
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	raw, err := c.QueryFields(core.QueryItems, map[string]string{core.ItemIDField: id})
+	if err != nil {
+		return err
+	}
+	var list items.List
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return err
+	}
+	if len(list.Items) != 1 || list.Items[0].ID != id || !list.Items[0].Active() {
+		return errors.New("active item required")
+	}
+	it := list.Items[0]
+	fields[core.ItemIDField], fields[core.ItemStateField] = id, "dispose"
+	fields["source"], fields["revision"] = it.Source, fmt.Sprint(it.Revision)
+	if orphans {
+		fields["orphan"] = "true"
+	}
+	if err := sendAction(core.Action{Action: core.ActionItemState, ID: items.GlobalInbox(), Fields: fields}); err != nil {
+		return err
+	}
+	if fields["handoff"] != "" {
+		fmt.Fprintf(w, "%s handed off to %s\n", id, fields["handoff"])
+	} else {
+		fmt.Fprintf(w, "%s withdrawn\n", id)
+	}
+	return nil
+}

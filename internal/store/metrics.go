@@ -104,7 +104,11 @@ func (d *DB) MetricFacts(cut, now int64) ([]w.Row, error) {
 const MetricReadLimit = 250000
 
 func (d *DB) ScopedMetricFacts(cut, now int64, agent, group string) ([]w.Row, error) {
-	rows, err := d.sql.Query(`SELECT s.id,r.id,p.kind,p.at,p.entity,p.value FROM project_v1 p
+	rows, err := d.sql.Query(`SELECT s.id,r.id,p.kind,p.at,p.entity,p.value,
+ CASE WHEN s.archived=1 OR r.archived=1 THEN
+ min(CASE WHEN s.archived=1 THEN max(1,s.archived_at) ELSE 9223372036854775807 END,
+ CASE WHEN r.archived=1 THEN max(1,r.archived_at) ELSE 9223372036854775807 END)
+ ELSE 0 END FROM project_v1 p
  JOIN sessions s ON s.incarnation=p.agent JOIN sessions r ON r.incarnation=p.root
  WHERE s.incarnation<>'' AND r.incarnation<>'' AND r.id=coalesce(nullif(s.root_id,''),s.id) AND r.root_id=''
  AND (?='' OR s.id=?) AND (?='' OR r.id=?)
@@ -117,7 +121,7 @@ func (d *DB) ScopedMetricFacts(cut, now int64, agent, group string) ([]w.Row, er
 	var out []w.Row
 	for rows.Next() {
 		var f w.Row
-		if err := rows.Scan(&f.Agent, &f.Group, &f.Kind, &f.At, &f.Entity, &f.Value); err != nil {
+		if err := rows.Scan(&f.Agent, &f.Group, &f.Kind, &f.At, &f.Entity, &f.Value, &f.WaitEnd); err != nil {
 			return nil, err
 		}
 		out = append(out, f)

@@ -188,3 +188,19 @@ func TestDecisionPromptAndIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestOrphanListingSuggestsBothActions(t *testing.T) {
+	o := inboxTestOverview()
+	o.Items[1].Orphaned = true
+	o.Items[1].Suggest = "ask the new team"
+	var buf bytes.Buffer
+	renderOrphans(&buf, o)
+	for _, want := range []string{"[orphaned]", "ask the new team", "--handoff <id>", "--withdraw", "1 orphaned"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Fatalf("missing %s in %s", want, buf.String())
+		}
+	}
+	if strings.Contains(buf.String(), "Pick a DB") {
+		t.Fatal("live item in cleanup")
+	}
+}

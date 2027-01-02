@@ -253,7 +253,7 @@ func readGlobalInbox() ([]items.Item, error) {
 		return nil, err
 	}
 	defer db.Close()
-	list, _, err := db.Items(store.ItemFilter{Recipient: items.GlobalInbox(), States: []string{items.StateOpen, items.StateAcknowledged}})
+	list, _, err := db.Items(store.ItemFilter{IncludeOrphans: true, Recipient: items.GlobalInbox(), States: []string{items.StateOpen, items.StateAcknowledged}})
 	return list, err
 }
 
@@ -556,6 +556,8 @@ func inboxItems(list []items.Item, rows []core.Session, origins func([]string) (
 			// read labels nothing rather than guessing.)
 			v.OriginGone = true
 		}
+		source, found := known[it.Source]
+		v.Orphaned = active && (it.Orphaned || v.Archived() || source.archived || (!found && err == nil && origins != nil))
 		out = append(out, v)
 	}
 	return out, err

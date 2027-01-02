@@ -9,6 +9,7 @@ import (
 
 	"amux/internal/core"
 	"amux/internal/ghpr"
+	"amux/internal/items"
 	"amux/internal/store"
 )
 
@@ -227,5 +228,24 @@ func TestOpenPRGuardRefusesDelete(t *testing.T) {
 	}
 	if err := GuardOpenPRs(context.Background(), core.Action{Action: core.ActionDelete, ID: "wg", Fields: map[string]string{FieldForce: "true"}}); err != nil {
 		t.Fatalf("forced delete guarded: %v", err)
+	}
+}
+
+func TestActiveItemsRefuseForcedRemovalBeforeStop(t *testing.T) {
+	prGuardFixture(t)
+	db, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	it, _, err := db.RaiseItem("m1", "wg", "wg", items.Raise{Kind: items.KindFYI, Title: "read me"}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []core.Action{archive("wg", FieldForce, "true"), {Action: core.ActionDelete, ID: "wg", Fields: map[string]string{FieldForce: "true"}}, {Action: core.ActionArchive, ID: "m1"}} {
+		_, err := Dispatch(context.Background(), a, func(string) { t.Fatal("stopped before refusal") })
+		if err == nil || !strings.Contains(err.Error(), it.ID) {
+			t.Fatalf("%v: %v", a, err)
+		}
 	}
 }

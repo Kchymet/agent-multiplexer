@@ -222,6 +222,17 @@ func cmdDoctor() error {
 	reportCodexControl()
 	if daemonUp {
 		reportCodexAgentHomes()
+		if !sessionContextRestricted() {
+			if o, err := readQueue(false); err != nil {
+				fmt.Printf("  ⚠ inbox     unavailable (%v)\n", err)
+			} else if o.Inbox.ArchivedOrigin > 0 {
+				fmt.Printf("  ⚠ inbox     %d orphaned item(s) · amux inbox orphans\n", o.Inbox.ArchivedOrigin)
+			} else if o.ItemsTruncated || len(o.Errors) > 0 {
+				fmt.Println("  ⚠ inbox     partial read, orphan count unknown")
+			} else {
+				fmt.Println("  ✓ inbox     no orphaned items")
+			}
+		}
 	}
 
 	fmt.Println("\nReconciliation")
