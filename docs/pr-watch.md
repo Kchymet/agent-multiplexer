@@ -39,6 +39,12 @@ unauthenticated `gh` is logged once and retried every 30 minutes; other
 failures (rate limits included) back the interval off exponentially up to 30
 minutes. A failed listing never marks a PR closed.
 
+The timer restarts after each poll. Local metrics count a PR as open through
+twice its observed polling interval (six minutes by default, with the interval
+capped at 30 minutes). Unchanged successful reads renew this window. Failed
+listings, failed individual lookups, backoff and history replay never extend it.
+Without a fresh read or known outcome the state is unknown.
+
 ## What is recorded
 
 The last observation per session persists in the store (`session_prs`), so

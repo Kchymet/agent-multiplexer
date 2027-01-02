@@ -76,8 +76,29 @@ func (d *Daemon) metricRecovery(id string, r recoveryRecord, event string, now t
 	d.measure(id, "", f)
 }
 
-func (d *Daemon) observePR(m enrich.ScopeSession, p hp.SessionPR, rev prwatch.Revision, t time.Time) {
+func (d *Daemon) observePR(m enrich.ScopeSession, p hp.SessionPR, rev prwatch.Revision, t time.Time, interval time.Duration) {
 	fs := prFacts(p, rev.Head, t.UnixMilli())
+	// History replay calls prFacts alone. Only watcher reads refresh state.
+	if len(fs) > 0 {
+		state := fs[0] // same key, number and observation time as PRSeen
+		state.Kind = w.PRLiveUnknown
+		switch p.State {
+		case "open":
+			state.Kind = w.PRLiveOpen
+			if interval != prwatch.DefaultInterval {
+				// Keep PRSeen for the number. Record the effective cadence at
+				// observation time, independent of later CLI settings or backoff.
+				fs = append(fs, fs[0])
+				state.Kind = w.PRLiveOpenFor
+				state.Value = (2 * min(interval, prwatch.MaxBackoff)).Milliseconds()
+			}
+		case "closed":
+			state.Kind = w.PRLiveClosed
+		case "merged":
+			state.Kind = w.PRLiveMerged
+		}
+		fs[0] = state
+	}
 	for _, f := range fs {
 		if f.Kind == w.Merged && rev.Head != "" && rev.Merge != "" {
 			fs = append(fs, w.Fact{Kind: w.MergedRevision, At: f.At, Entity: w.PRRevision(p.Repo, p.Number, rev.Head), Value: w.CommitID(p.Repo, rev.Merge)})

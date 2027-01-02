@@ -8,6 +8,37 @@ import (
 	"amux/internal/amuxcfg"
 )
 
+func TestMetricsObservedPRState(t *testing.T) {
+	for _, tc := range []struct {
+		kinds []Kind
+		age   int64
+		want  string
+	}{
+		{[]Kind{Opened, PRSeen, Pass}, 1, "unknown"},
+		{[]Kind{PRLiveOpen}, openTTL / 2, "open"},
+		{[]Kind{PRLiveOpen}, openTTL/2 + 15_000, "open"},
+		{[]Kind{PRLiveOpen}, openTTL, "open"},
+		{[]Kind{PRLiveOpen}, openTTL + 1, "unknown"},
+		{[]Kind{PRLiveOpen, PRLiveUnknown}, 1, "unknown"},
+		{[]Kind{PRLiveOpen, Abandoned}, 1, "closed"},
+		{[]Kind{PRLiveOpen, PRLiveClosed}, 1, "closed"},
+		{[]Kind{Abandoned, PRLiveOpen}, 1, "open"},
+		{[]Kind{PRLiveOpen, Merged}, openTTL, "merged"},
+		{[]Kind{PRLiveMerged}, 1, "merged"},
+	} {
+		var rows []Row
+		for i, k := range tc.kinds {
+			rows = append(rows, Row{"a", "g", Fact{k, int64(i + 1), 123, 7}})
+		}
+		r := Build(rows, 0, int64(len(rows))+tc.age)
+		for _, s := range []Summary{r.Domain, r.Workgroups["g"], r.Agents["a"]} {
+			if len(s.PRs) != 1 || s.PRs[0].State != tc.want {
+				t.Fatalf("%v: %+v", tc, s.PRs)
+			}
+		}
+	}
+}
+
 func TestMetricsGroup(t *testing.T) {
 	var rows []Row
 	emit := func(id string, k Kind, at, key, v int64) { rows = append(rows, Row{id, "g", Fact{k, at, key, v}}) }

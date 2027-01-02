@@ -28,7 +28,7 @@ type Source struct {
 // SourceConfig wires a Source. Run is required.
 type SourceConfig struct {
 	// Observe receives local observations, including unchanged checks. Head never enters the wire summary.
-	Observe  func(enrich.ScopeSession, harnessproto.SessionPR, Revision, time.Time)
+	Observe  func(enrich.ScopeSession, harnessproto.SessionPR, Revision, time.Time, time.Duration)
 	Run      Runner
 	Interval time.Duration // default DefaultInterval
 	// Notify enables user notification kinds (Notify* values) on Change;
@@ -218,7 +218,7 @@ func (s *Source) observe(ctx context.Context, m enrich.ScopeSession, prevItems [
 	seen := map[string]bool{}
 	add := func(prior *record, cur harnessproto.SessionPR) {
 		if s.cfg.Observe != nil {
-			s.cfg.Observe(m, cur, heads[prKey(cur)], now)
+			s.cfg.Observe(m, cur, heads[prKey(cur)], now, s.Interval())
 		}
 		rec, ch, wake := transition(prior, cur, now)
 		next = append(next, recordEntry(rec, now, false))

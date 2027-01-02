@@ -2,8 +2,10 @@ package workload
 
 import (
 	"slices"
+	"time"
 
 	"amux/internal/items"
+	"amux/internal/prwatch"
 )
 
 type Report struct {
@@ -15,7 +17,11 @@ type Report struct {
 	Goals              map[string][]GoalReport
 }
 
+// Like enrich.Registry, allow a second interval for poll and scheduling delay.
+const openTTL = int64(2 * prwatch.DefaultInterval / time.Millisecond)
+
 type PR struct {
+	State                                      string `json:"-"` // preserve v1 JSON
 	Number                                     int64
 	Opened, Merged, Abandoned                  bool
 	Pushes                                     *int
@@ -134,6 +140,9 @@ func Build(rows []Row, from, now int64) Report {
 type interval struct{ start, end int64 }
 
 type prState struct {
+	live    Kind
+	liveAt  int64
+	liveTTL int64
 	PR
 	opened, merged, closed, failing bool
 	head                            int64
@@ -165,17 +174,28 @@ func reduce(rows []Row, now int64) Summary {
 		switch f.Kind {
 		case RecoveryEnabled:
 			s.RecoveryObserved = true
-		case Push, PRSeen, Opened, Merged, Abandoned, Fail, Pass, Head:
+		case PRLiveOpenFor, PRLiveOpen, PRLiveClosed, PRLiveMerged, PRLiveUnknown, Push, PRSeen, Opened, Merged, Abandoned, Fail, Pass, Head:
 			p := prs[f.Entity]
 			if p == nil {
 				p = &prState{}
 				prs[f.Entity] = p
 				s.PRs = append(s.PRs, &p.PR)
 			}
-			if f.Kind != Head && f.Kind != Push {
+			if f.Kind != Head && f.Kind != Push && f.Kind != PRLiveOpenFor {
 				p.Number = f.Value
 			}
 			switch f.Kind {
+			case PRLiveOpenFor, PRLiveOpen, PRLiveClosed, PRLiveMerged, PRLiveUnknown:
+				kind, ttl := f.Kind, openTTL
+				if kind == PRLiveOpenFor {
+					kind, ttl = PRLiveOpen, f.Value
+				}
+				if p.liveAt == f.At && p.live != 0 && (p.live != kind || kind == PRLiveOpen && p.liveTTL != ttl) {
+					p.live = PRLiveUnknown
+				} else {
+					p.live, p.liveTTL = kind, ttl
+				}
+				p.liveAt = f.At
 			case Opened:
 				p.opened = true
 				p.Number = f.Value
@@ -184,6 +204,10 @@ func reduce(rows []Row, now int64) Summary {
 				p.Number = f.Value
 			case Abandoned:
 				p.closed = true
+				if f.At >= p.liveAt {
+					p.live = PRLiveClosed
+					p.liveAt = f.At
+				}
 				p.Number = f.Value
 			case Fail, Pass:
 				add(&p.CIFailures, 0)
@@ -272,6 +296,15 @@ func reduce(rows []Row, now int64) Summary {
 		seen[k] = true
 	}
 	for _, p := range prs {
+		p.State = "unknown"
+		switch {
+		case p.merged || p.live == PRLiveMerged:
+			p.State = "merged"
+		case p.live == PRLiveClosed:
+			p.State = "closed"
+		case p.live == PRLiveOpen && p.liveAt <= now && p.liveTTL > 0 && now-p.liveAt <= min(p.liveTTL, (2*prwatch.MaxBackoff).Milliseconds()):
+			p.State = "open"
+		}
 		p.Opened, p.Merged, p.Abandoned = p.opened, p.merged, p.closed && !p.merged
 		if p.opened {
 			s.Opened++

@@ -109,7 +109,7 @@ func printMetrics(out io.Writer, r workload.Report) {
 		}
 		fmt.Fprintf(out, "  inbox %v  resolved %d in %s ms total  answered %d in %s ms total  outstanding %d  superseded %d\n", s.RaisedByKind, s.Resolved, metricValue(s.ResolutionMS), s.Accepted, metricValue(s.AnswerWaitMS), s.Outstanding, s.Superseded)
 		for _, p := range s.PRs {
-			fmt.Fprintf(out, "  PR #%d  pushes %s  observed head changes %s  CI failure episodes %s  recovered %s\n", p.Number, metricValue(p.Pushes), metricValue(p.ObservedHeadChanges), metricValue(p.CIFailures), metricValue(p.Recovered))
+			fmt.Fprintf(out, "  PR #%d  pushes %s  observed head changes %s  CI failure episodes %s  recovered %s  state %s\n", p.Number, metricValue(p.Pushes), metricValue(p.ObservedHeadChanges), metricValue(p.CIFailures), metricValue(p.Recovered), p.State)
 		}
 	}
 	show("Total", r.Domain)
