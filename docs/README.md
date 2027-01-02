@@ -3,6 +3,7 @@
 ## Using amux
 
 - [Typed work, decision records and service handoff](lifecycle.md)
+- [Independent AI review sufficient to merge (design and decision record)](merge-autonomy.md)
 
 - [Install and first session](../README.md#install)
 - [Security and trust boundaries](../SECURITY.md)
