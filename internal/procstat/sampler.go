@@ -52,7 +52,7 @@ type Config struct {
 	// (default {"amux"}).
 	SelfNames []string
 	// Owners, when set, reports every stored session's directory and owner.
-	// The sampler calls it at most every ownersTTL, on its own goroutine, and
+	// The background sampler refreshes it every ownersTTL and on macOS cwd timeouts. It
 	// attributes a process under one of those directories to its stored owner
 	// before falling back to parsing the sandbox path.
 	Owners func() []Owner
@@ -95,7 +95,7 @@ type pssEntry struct {
 	readAt time.Time
 }
 
-// Sampler periodically samples procfs and caches the latest Snapshot.
+// Sampler periodically samples host processes and caches the latest Snapshot.
 type Sampler struct {
 	cfg  Config
 	attr attributor
@@ -118,7 +118,7 @@ type Sampler struct {
 
 // New returns a Sampler; it does nothing until Run or Sample is called.
 func New(cfg Config) *Sampler {
-	if cfg.Root == "" {
+	if cfg.Root == "" && runtime.GOOS != "darwin" {
 		cfg.Root = "/proc"
 	}
 	if cfg.Interval <= 0 {
@@ -130,7 +130,10 @@ func New(cfg Config) *Sampler {
 	if len(cfg.SelfNames) == 0 {
 		cfg.SelfNames = []string{"amux"}
 	}
-	if cfg.PageSize <= 0 {
+	if cfg.Root == "" {
+		// Darwin ps reports RSS in KiB.
+		cfg.PageSize = 1024
+	} else if cfg.PageSize <= 0 {
 		cfg.PageSize = os.Getpagesize()
 	}
 	if cfg.CPUs <= 0 {
@@ -229,7 +232,7 @@ type live struct {
 	visiting bool // on the current resolve walk (ppid cycle guard)
 }
 
-func (s *Sampler) sample() (Snapshot, error) {
+func (s *Sampler) sampleProcfs() (Snapshot, error) {
 	now := s.cfg.Now()
 	dir, err := os.Open(s.cfg.Root)
 	if err != nil {
@@ -289,6 +292,28 @@ func (s *Sampler) sample() (Snapshot, error) {
 		procs[st.pid] = p
 	}
 
+	snap := s.aggregate(procs, now, window)
+	// Commit sample state; forget processes that are gone.
+	s.prevTicks = ticks
+	s.prevAt = now
+	if uptimeOK {
+		s.prevUptime = uptime
+	}
+	for k := range s.meta {
+		if _, ok := ticks[k]; !ok {
+			delete(s.meta, k)
+		}
+	}
+	for k := range s.pss {
+		if _, ok := ticks[k]; !ok {
+			delete(s.pss, k)
+		}
+	}
+	return snap, nil
+}
+
+// aggregate applies the same tree, ownership and ranking rules on both hosts.
+func (s *Sampler) aggregate(procs map[int]*live, now time.Time, window float64) Snapshot {
 	// Inherit claims down the tree.
 	for _, p := range procs {
 		resolve(p, procs)
@@ -374,23 +399,7 @@ func (s *Sampler) sample() (Snapshot, error) {
 	snap.Unattributed = roundUsage(snap.Unattributed)
 	snap.Total = roundUsage(snap.Total)
 
-	// Commit sample state; forget processes that are gone.
-	s.prevTicks = ticks
-	s.prevAt = now
-	if uptimeOK {
-		s.prevUptime = uptime
-	}
-	for k := range s.meta {
-		if _, ok := ticks[k]; !ok {
-			delete(s.meta, k)
-		}
-	}
-	for k := range s.pss {
-		if _, ok := ticks[k]; !ok {
-			delete(s.pss, k)
-		}
-	}
-	return snap, nil
+	return snap
 }
 
 // resolve sets p.owner to its own claim or its nearest claimed ancestor's.
@@ -475,6 +484,9 @@ func (s *Sampler) process(p *live, role string, now time.Time) Process {
 		PID: p.st.pid, PPID: p.st.ppid, Comm: p.st.comm, Cmd: shortCmd(p.meta.argv),
 		Role: role, CPUPercent: round1(p.cpu), RSSBytes: p.st.rssPages * uint64(s.cfg.PageSize),
 		Threads: p.st.threads,
+	}
+	if s.cfg.Root == "" {
+		return out
 	}
 	e, ok := s.pss[p.key]
 	if !ok || now.Sub(e.readAt) >= pssTTL {
@@ -579,7 +591,7 @@ func ParseInterval(v string) (time.Duration, error) {
 	return d, nil
 }
 
-// Unsupported is the snapshot a daemon serves on a host without procfs.
+// Unsupported is the snapshot a daemon serves on an unsupported host.
 func Unsupported(reason string) Snapshot {
 	s := Disabled(reason)
 	s.Unsupported = true

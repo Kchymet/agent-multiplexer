@@ -1,5 +1,5 @@
 // Package procstat samples host process resource usage (CPU, memory, process
-// counts) from procfs and attributes it to amux sessions, workgroups and amux's
+// counts) from Linux procfs or macOS ps and attributes it to amux sessions, workgroups and amux's
 // own processes.
 //
 // The daemon runs one Sampler in the background on a fixed interval and serves

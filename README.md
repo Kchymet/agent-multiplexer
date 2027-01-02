@@ -492,6 +492,7 @@ Plain verbs cover everyday work; a few nouns cover occasional management:
 amux                        # open the dashboard (native TUI)
 amux new ["task"]           # start a workgroup (no args: the create form)
 amux ls [--all] [--json]    # workgroups and agents (state, PRs)
+amux top [--mem] [-n 3]     # cached session CPU and RSS on Linux and macOS
 amux open <id>              # open the dashboard on a workgroup or agent
 amux send <id> "text"       # message an agent or workgroup (queued if busy; --now / --stop)
 amux add <wg> "task"        # add an agent to a workgroup
@@ -611,6 +612,17 @@ amux do add-agent <root> -f repos=api,web -f prompt="port the auth flow"
 amux do new-workgroup -f name=infra -f repos=infra -f prompt="upgrade CI"
 amux do add-repo -f source=OWNER/REPO
 ```
+
+### Resource sampling on macOS
+
+The host daemon samples CPU and RSS with `ps` and reads working directories
+with `lsof`. If that lookup times out, a stored session attribution can survive
+for less than ten seconds from the last successful observation. Reuse requires
+matching kernel process start time, executable name and unchanged owner bindings.
+A successful lookup replaces prior evidence. A missing or changed process,
+changed ownership or unavailable identity prevents reuse. The fallback retains
+neither paths nor command arguments. Processes without direct evidence can
+still inherit their parent’s attribution.
 
 ## Platform support
 
