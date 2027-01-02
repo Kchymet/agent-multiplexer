@@ -57,6 +57,7 @@ const (
 	PRLiveClosed
 	PRLiveMerged
 	PRLiveUnknown
+	PRLiveOpenFor // non-default freshness window in milliseconds
 )
 
 type Definition struct {
@@ -68,7 +69,7 @@ func (k Kind) Definition() Definition {
 	switch k {
 	case PRLiveOpen, PRLiveClosed, PRLiveMerged, PRLiveUnknown:
 		return Definition{Project, "event"}
-	case Running, Idle, Resolved:
+	case Running, Idle, Resolved, PRLiveOpenFor:
 		return Definition{Project, "ms"}
 	case Tokens, GoalTokens, Cumulative:
 		return Definition{Project, "tokens"}

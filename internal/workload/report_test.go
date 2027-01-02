@@ -15,7 +15,10 @@ func TestMetricsObservedPRState(t *testing.T) {
 		want  string
 	}{
 		{[]Kind{Opened, PRSeen, Pass}, 1, "unknown"},
-		{[]Kind{PRLiveOpen}, openTTL, "unknown"},
+		{[]Kind{PRLiveOpen}, openTTL / 2, "open"},
+		{[]Kind{PRLiveOpen}, openTTL/2 + 15_000, "open"},
+		{[]Kind{PRLiveOpen}, openTTL, "open"},
+		{[]Kind{PRLiveOpen}, openTTL + 1, "unknown"},
 		{[]Kind{PRLiveOpen, PRLiveUnknown}, 1, "unknown"},
 		{[]Kind{PRLiveOpen, Abandoned}, 1, "closed"},
 		{[]Kind{PRLiveOpen, PRLiveClosed}, 1, "closed"},

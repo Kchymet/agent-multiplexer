@@ -109,7 +109,7 @@ func TestMetricsWatcherLocalOnly(t *testing.T) {
 	for _, f := range (<-d.metrics).facts {
 		rows = append(rows, w.Row{Agent: "a", Group: "g", Fact: f})
 	}
-	report := w.Build(rows, 0, 2e12+prwatch.DefaultInterval.Milliseconds())
+	report := w.Build(rows, 0, 2e12+2*prwatch.DefaultInterval.Milliseconds()+1)
 	if current := w.Build(rows, 0, 2e12).Domain.PRs[0].State; current != "open" || report.Domain.PRs[0].State != "unknown" {
 		t.Fatal(current, report.Domain.PRs[0].State)
 	}
@@ -132,4 +132,66 @@ func TestMetricsWatcherLocalOnly(t *testing.T) {
 		}
 	}
 	t.Fatal("missing merged revision")
+}
+
+func TestMetricsWatcherRefreshAndFailures(t *testing.T) {
+	for _, interval := range []time.Duration{prwatch.DefaultInterval, 45 * time.Second, 5 * time.Minute} {
+		t.Run(interval.String(), func(t *testing.T) {
+			d := &Daemon{metrics: make(chan metricEvent, 8)}
+			d.metricInventory.Store(&map[string]store.MetricSession{"a": {Session: store.Session{ID: "a", RootID: "g"}}})
+			now := time.UnixMilli(2e12)
+			mode := "ok"
+			src := prwatch.NewSource(prwatch.SourceConfig{Interval: interval, Observe: d.observePR, Now: func() time.Time { return now }, Run: func(_ context.Context, args ...string) ([]byte, error) {
+				if mode == "list failure" || mode == "view failure" && strings.Contains(strings.Join(args, " "), "pr view") {
+					return nil, os.ErrDeadlineExceeded
+				}
+				if mode == "view failure" {
+					return []byte("[]"), nil
+				}
+				return []byte(`[{"number":17,"state":"OPEN","headRefName":"amux/g/a"}]`), nil
+			}})
+			scope := enrich.Scope{Sessions: []enrich.ScopeSession{{ID: "a", Workgroup: "g", Branch: "amux/g/a", Repos: []string{"owner/repo"}}}}
+			var prev map[string][]enrich.Entry
+			var rows []w.Row
+			poll := func() {
+				obs, err := src.Poll(context.Background(), scope, prev)
+				if (err != nil) != (mode == "list failure") {
+					t.Fatal(mode, err)
+				}
+				prev = obs.Sessions
+				if mode != "ok" {
+					if len(d.metrics) != 0 || len(prev["a"]) != 1 || !prev["a"][0].Stale {
+						t.Fatal(mode, prev, len(d.metrics))
+					}
+					return
+				}
+				if len(d.metrics) != 1 {
+					t.Fatal("missing refresh")
+				}
+				for _, f := range (<-d.metrics).facts {
+					rows = append(rows, w.Row{Agent: "a", Group: "g", Fact: f})
+				}
+			}
+			check := func(want string) {
+				p := w.Build(rows, 0, now.UnixMilli()).Domain.PRs[0]
+				if p.Number != 17 || p.State != want {
+					t.Fatalf("%s at %v: %+v, want %s", mode, now, p, want)
+				}
+			}
+			poll()
+			now = now.Add(interval + 10*time.Second)
+			check("open")
+			poll() // same PR, unchanged checks
+			now = now.Add(interval)
+			mode = "list failure"
+			poll()
+			check("open")
+			now = now.Add(interval)
+			mode = "view failure"
+			poll()
+			check("open")
+			now = now.Add(time.Millisecond)
+			check("unknown")
+		})
+	}
 }
