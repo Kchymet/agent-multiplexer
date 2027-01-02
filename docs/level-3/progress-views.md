@@ -1,12 +1,13 @@
 # Living project and owner progress
 
-**Local draft · [LC-progress-views](../lifecycle-decisions.md#lc-progress-views) · pending maintainer approval.**
+**Local draft · [LC-progress-views](../lifecycle-decisions.md#lc-progress-views) · implementation pending.**
 CLI stack 383 goes first. Follow [#379](https://github.com/Kchymet/agent-multiplexer/pull/379)
 and [Harness #309](https://github.com/Kchymet/harness/pull/309) on host CLI and native TUI,
 then web, then Android. For this rollout, keep one stack ready at a time.
 Arrange independent `b2d2c0` review before each maintainer merge.
 
-Rollup decisions `it-e17ef146` and `it-17004446` are proposals awaiting approval.
+Only whole-stack accounting (`it-e17ef146`) and owner change failure rate
+(`it-17004446`) have maintainer approval here. Other design details remain proposed.
 
 ## Rows and detail
 
@@ -29,7 +30,7 @@ clients, with cutoff, coverage, daily history and contributing evidence in scope
 
 List **every open stack** in scope, including drafts and blocked stacks.
 Show repo, stack number and layers bottom-up. For each layer show PR, base,
-current head SHA, draft/ready/closed/merged state, CI and reviewer verdict.
+current head SHA, draft/open/closed/merged state, named check result and reviewer verdict.
 Bind reviewer evidence to repo, PR, exact head and review round.
 
 - **Approved** or **changes requested** requires a current reviewer verdict.
@@ -39,9 +40,16 @@ Bind reviewer evidence to repo, PR, exact head and review round.
 - **Superseded** labels an earlier head or replaced round alongside its SHA.
   Always show the current result separately, even when pending or unknown.
 
-Keep GitHub review state separate. Mark a stack ready when its next unmerged
-layer targets landing, is out of draft, green and mergeable. Show remaining
-gates and whether the maintainer can act now.
+**Ready · `it-e17ef146`.** The maintainer merges whole stacks. An open
+stack is ready iff every remaining layer is open, out of draft, conflict-free
+and green on its current head for the named required check (`required` here).
+Inspect every layer regardless of base. A green bottom layer cannot offset
+a draft or conflicting upper layer. Missing membership, an old-head pass or
+unknown conflict status cannot establish readiness.
+
+**Reviewer gate.** Show applicable assigned reviewers’ current-head verdicts
+separately from readiness and GitHub review state. A ready stack awaiting
+required review stays outside the actionable queue.
 
 ### Project checklist
 
@@ -74,9 +82,10 @@ Never infer earlier states from today's snapshot.
 
 For each workgroup and total, use half-open UTC days, clipping today at the
 read cutoff. Count distinct repo/PR and native repo/stack IDs separately by
-first open, merge and abandonment (closed unmerged) on the event day. Count
-a stack merged when all layers merge, abandoned on confirmed terminal closure
-with unmerged work. Preserve membership history through retargets. Count CI
+first open, merge and abandonment (closed unmerged) on the event day. At confirmed
+termination with known outcomes count a stack once as merged if all layers merged, otherwise
+abandoned. Flag mixed merged and abandoned layers as **partial merge**.
+Preserve membership history through retargets. Count CI
 failure episodes on first failure until pass, across pending, repeat failures
 and head changes per local v1. At day end show open PRs by current verdict,
 pending reviewer rounds, open decisions by kind and open stacks by readiness.
@@ -85,19 +94,21 @@ pending reviewer rounds, open decisions by kind and open stacks by readiness.
 | --- | --- | --- |
 | Decision by ask kind | Question creation or first observation, decision raise/reopen/escalation, through committed answer or earlier withdrawal, dismissal, confirmed disappearance, supersession or asking session archive | ask-hours |
 | Qualified merge wait | Open, out of draft, required checks green and unmerged, including time awaiting review | PR-hours |
-| Actionable maintainer queue | Qualified wait with landing base, correct stack order, mergeability, and all applicable policy gates satisfied, including any required current-head approval by the assigned reviewer. Only maintainer merge remains | PR-hours |
+| Actionable maintainer queue | Whole stack ready and all applicable gates cleared, including required reviewer approvals. Only maintainer merge remains | stack-hours |
 | CI | Required checks queued or running through terminal result, restarting on rerun | PR-hours |
 | Review | Assigned reviewer round awaiting verdict through verdict, cancellation or supersession | PR-hours |
 | Rework | Draft or active changes requested until both clear | PR-hours |
 
-Show the intersection of qualified wait and pending review explicitly.
-Unknown gates prevent a confirmed actionable label. Stop queue time as soon
-as any prerequisite lapses.
+Show qualified PR wait overlapping pending review. Count each actionable
+stack once. Start one clock when the last gate clears. Stop on loss of
+readiness, a failed or unknown gate, or termination. Recheck after head or
+membership changes. Union intervals by repo/stack across layers and groups
+for the total. Never add stack-hours to PR-hours or agent-hours.
 
 Close PR clocks at merge or closure. Reopen from fresh evidence. A new head
 ends prior intervals and invalidates green and verdicts. Re-evaluate each
 condition on that head. Union simultaneous checks or rounds per PR per clock.
-Clocks can overlap. For combined elapsed wait union across clocks per PR
+PR clocks can overlap. For combined PR wait union across PR clocks
 before summing distinct PRs. Recompute totals from unique records across
 groups. Concurrent PRs accrue separately.
 
@@ -116,38 +127,47 @@ deducting from raw samples. Never add ask-hours or PR-hours to agent time.
 
 For each scope show clipped daily sums including carry-in. Report sample
 size, median, p90 and total full durations by completion cohort (CI attempts
-ending, answers committed by kind, PRs merged). For merged PRs compare
-
-- first open to merge,
-- **raw green-to-merge**, elapsed from first required-check green on the
-  merged head to merge, including drafts, review and later CI reruns,
-- **qualified merge wait**, summed qualifying intervals across heads, and
-- **actionable queue time**, summed only while the maintainer could merge.
+ending, answers committed by kind, PRs merged, stacks merged). Report
+actionable queue time per merged stack. For merged PRs compare first open
+to merge, **raw green-to-merge** (first required green on the merged head
+to merge, including drafts, review and reruns) and **qualified merge wait**
+(summed qualifying intervals across heads).
 
 Report coverage, gaps and excluded counts. Split intervals at gaps, exclude
 incomplete durations from distributions and reserve zero for observed absence.
 
-**Synthetic hour, 09:00–10:00 UTC.** A draft landing PR starts CI at 09:00,
-goes green at 09:10, becomes ready and requests review at 09:20, clears its
-last gate with approval at 09:40 and merges at 10:00. Raw green-to-merge
-is 50 minutes. Of 40 qualified merge minutes, 20 overlap review and 20
-are actionable. Rework (20), CI (10), review (20) and qualified wait (40)
-cover 60 distinct PR-minutes. One continuously running
+**Synthetic hour, 09:00–10:00 UTC.** In a two-layer stack the lower
+layer is green and approved throughout. The upper layer starts draft with CI
+running, goes green at 09:10, leaves draft and requests review at 09:20.
+The stack is ready then. Approval clears the last gate at 09:40 and the
+maintainer merges both at 10:00. The upper PR has 50 raw green-to-merge
+minutes and 40 qualified minutes, 20 overlapping review. Its rework (20),
+CI (10), review (20) and qualified wait (40) cover 60 distinct PR-minutes.
+The queue records **one stack, 20 stack-minutes**. One continuously running
 agent asks a question at 09:10 and raises a decision at 09:20. Answers at
 09:30 and 09:40 respectively yield 40 ask-minutes, 30 maintainer-wait
 agent-minutes and 30 running agent-minutes.
 
 ## Owner delivery
 
-Use the last **30 complete UTC days** ending at today's 00:00 UTC. Per
-service count distinct verified production deployments, proposal-to-production
-lead for those deployments, failed/eligible deployments and incident-to-verified
-restore for restorations in the window. Attribute releases at exposure using
-historical assignments. Count each release once across contributing PRs.
-Apply [DORA follow-up and coverage](dora.md) to each release in the 30-day
-view, excluding immature and uncovered outcomes. Label v1's sliding failure
-cohort separately in detail. Missing joins, emitters or denominators mean
-unknown. Show coverage per metric.
+At cutoff T (today’s 00:00 UTC), use the last **30 complete UTC days**
+`[T − 30d, T)`. Per service show distinct verified production deployments,
+proposal-to-production lead for those deployments and incident-to-verified
+restore for restorations in the window. Attribute at exposure using historical
+assignments. Deduplicate releases across contributing PRs. Show coverage
+and exclusions per metric. Missing joins or emitters mean unknown.
+
+**Owner row change failure rate · `it-17004446`.** Divide eligible deployments
+requiring remediation during `[t, t + W)` by all eligible deployments. Count
+each once, pooling counts across windows. Eligibility requires verified
+exposure t inside the 30 days, that release’s own [follow-up W](dora.md)
+complete by cutoff (`t + W ≤ T`) and full incident coverage throughout
+follow-up. An empty denominator means unknown.
+
+Exposure exactly at T − 30d is in range. Exposure at T is out. Follow-up
+ending exactly at T qualifies. One minute later or a coverage gap excludes
+the release even if already impaired. An incident at t + W is outside.
+Label **v1 sliding change failure rate** `(T − 2W, T − W]` separately in detail.
 
 ## Access and deferred cloud questions
 

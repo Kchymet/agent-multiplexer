@@ -8,13 +8,16 @@
 
 [LC-004](#lc-004) makes flow-aligned the default and leaves design with the flow runner. [LC-002](#lc-002) governs changed boundaries with the [LC-005](#lc-005) routine proposal exception. Use published services independently. Route proposals, PR review and handoff only to the owners of changed service boundaries. [LC-003](#lc-003) defines how to measure the resulting flow per service.
 
-## Pending proposals
+## Progress views
 
 ### LC-progress-views
 
-- **What and when** — Proposed 2027-01-01, pending maintainer approval. Extend [LC-003](#lc-003) and [LC-007](#lc-007) with [project and owner progress](level-3/progress-views.md) on the required types in [#379](https://github.com/Kchymet/agent-multiplexer/pull/379). CLI stack 383 first, then CLI/TUI progress, web and Android.
-- **Why and alternatives** — Typed evidence distinguishes shipped work from disabled features. Separate overlapping PR waits, decision latency and agent time to avoid double counting. Preserve historical service accountability.
-- **Attribution and approvers** — Rollup decisions `it-e17ef146` and `it-17004446` are proposals. No approval recorded. No runtime, permission or cloud changes authorized. For delivery of these views, keep one stack ready at a time with independent `b2d2c0` review before each maintainer merge.
+[Project and owner progress](level-3/progress-views.md) extends [LC-003](#lc-003) and [LC-007](#lc-007) on the required types in [#379](https://github.com/Kchymet/agent-multiplexer/pull/379). Only these two maintainer rulings are approved, recorded 2027-01-01.
+
+- **Whole stacks · `it-e17ef146`.** The maintainer merges whole stacks. Ready iff every remaining layer is open, out of draft, conflict-free and green on its current head for the named required check. Landing-layer evidence alone or gaps cannot establish readiness. Show the reviewer gate separately. Count each actionable stack and its time once while ready with all applicable gates cleared. A terminal stack with both merged and abandoned layers counts once as abandoned with a partial-merge flag.
+- **Owner change failure rate · `it-17004446`.** For exposures in the last 30 complete UTC days, divide distinct eligible deployments requiring remediation during their own follow-up by all eligible deployments. Require full incident coverage and `t + W ≤ T` at midnight UTC cutoff T. Equality qualifies. An empty denominator means unknown. Keep v1’s sliding cohort separately labeled in detail.
+
+Whole-stack accounting avoids duplicate queue time. Mature coverage avoids treating unfinished observation as success. Other details remain proposed and implementation is pending. No permission or cloud changes. CLI stack 383 first, then CLI/TUI progress, web and Android. For this rollout keep one stack ready at a time with independent `b2d2c0` review before each maintainer merge.
 
 ## Complete append-only record
 
