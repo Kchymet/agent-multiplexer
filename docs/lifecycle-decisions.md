@@ -54,7 +54,7 @@ Never rewrite or remove an entry. Append clarifications, supersessions and rever
 - **Why and alternatives** — Keep capabilities consistent across surfaces. Plan UX independently in Harness docs so this default-off backend can ship without waiting for client work.
 - **Attribution and approvers** — Maintainer direction relayed by coordinator d1a693. No separate inbox ID, verified individual identity or additional approver recorded. [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367).
 
-### LC-008
+### LC-013
 
 - **What and when** — On 2027-01-01 the maintainer required a [live inbox owner](inbox-ownership.md) through archive, removal and recreation. Block by default. Allow explicit handoff or reasoned withdrawal.
 - **Why and alternatives** — Silent carry-over left unanswered decisions accruing maintainer wait. Automatic FYI closure could discard continuing work. Include acknowledged items and FYIs in the same check.

@@ -2,7 +2,7 @@
 
 An open decision from a retired agent can accumulate maintainer wait for days.
 The recipient triages an item. The owner acts on the answer. Escalation
-changes only the recipient.
+changes only the recipient. See [LC-013](lifecycle-decisions.md#lc-013).
 
 ## Retirement
 
