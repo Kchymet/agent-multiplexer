@@ -2,6 +2,8 @@
 
 ## Curated view
 
+[LC-008](#lc-008) proposes default workgroup grouping by explicit enrollment across four lists. Fallback placement and the DORA window await decisions.
+
 [LC-007](#lc-007) requires future UX coverage for every type and artifact operation on dashboard, CLI, web and Android.
 
 [LC-006](#lc-006) approves four groups. Pilot Gwyn first as a single flow-aligned owner. Infra/GCP and Pipelines/Manifest are platforms. Marketing accepts self-service contributions by PR.
@@ -53,3 +55,9 @@ Never rewrite or remove an entry. Append clarifications, supersessions and rever
 - **What and when** — On 2026-12-31 the maintainer required the future Harness UX plan to cover all session and workgroup types and every artifact operation on the dashboard, CLI, web and Android.
 - **Why and alternatives** — Keep capabilities consistent across surfaces. Plan UX independently in Harness docs so this default-off backend can ship without waiting for client work.
 - **Attribution and approvers** — Maintainer direction relayed by coordinator d1a693. No separate inbox ID, verified individual identity or additional approver recorded. [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367).
+
+### LC-008
+
+- **What and when** — On 2027-01-01 the phase 1 request extended [LC-007](#lc-007) to the default [workgroup list](workgroup-list.md) on CLI, dashboard, web and Android. Group by coordinator enrollment with archived work collapsed. Keep enrollment optional and existing access intact.
+- **Why and alternatives** — A flat list hides service accountability, handoff and review workload. A separate opt-in view adds a discovery step. Restricted items `it-331348a5` (label unavailable rows alongside ad hoc work or add an Unknown section) and `it-6464f004` (30 complete UTC days or service-specific DORA windows) remain open. The proposal favors five sections and comparable windows.
+- **Attribution and approvers** — Task direction via workgroup bc9ac6, proposal by agent e491d9. See [Harness #309 discussion](https://github.com/Kchymet/harness/pull/309) and the [phase 1 PR search](https://github.com/Kchymet/agent-multiplexer/pulls?q=is%3Apr+head%3Aamux%2Fmacstrosity%2Fbc9ac6-e491d9). No individual approver verified. No implementation or rollout authorized.
