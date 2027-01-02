@@ -197,6 +197,10 @@ until each entry is approved and shipped.
   - Eligibility is computed from a versioned policy file read from the **base**
     branch.
   - Paths are matched on both sides of renames. Unknown paths are excluded.
+  - A stack's class is the highest class of any of its layers. If one layer is
+    excluded, the whole stack is excluded from automatic landing. The App then
+    still reviews every layer, but the enabler never arms the stack, and the
+    maintainer merges it.
   - The maintainer approves policy versions and class promotions, not stacks.
     There is no per-stack human enrollment in an eligible lane.
   - Changing the policy file is an excluded class, so only the maintainer
@@ -223,8 +227,13 @@ until each entry is approved and shipped.
   - The excluded classes stay maintainer-merged.
 - **Also proposed.**
   - Also demote on a policy-version mismatch or an audit write failure.
-  - Replaying pipeline-engine stacks 336 (PRs 328, 334, 342, 346, 326) and 355
-    (PRs 314, 318, 319, 330) gives an informational baseline, not a gate.
+  - Replaying two pipeline-engine stacks at their pre-merge SHAs gives an
+    informational baseline. It is not a calibration gate.
+    - **Stack 336** (PRs 328, 334, 342, 346, 326): the reviewer should flag all
+      four activation blockers found after merge.
+    - **Stack 355** (PRs 314, 318, 319, 330): the reviewer should block it
+      before merge.
+    - Record the outcome of both replays.
 - **Why.** The maintainer chose measured live outcomes over a long shadow
   period, to relieve the bottleneck sooner. The exclusions and automatic
   demotion bound the risk.
@@ -232,7 +241,9 @@ until each entry is approved and shipped.
 ### MA-008
 
 - **Status.** PROPOSED.
-- **Classes.**
+- **Classes.** A stack takes the highest class of any of its layers, and one
+  excluded layer excludes the whole stack from automatic landing
+  ([MA-006](#ma-006)).
   - **Tier 1:** docs prose, tests, and code behind a declared default-off flag
     whose default and activation paths are unchanged. One independent reviewer.
   - **Tier 2:** ordinary changes. Two independent reviewers with mutually distinct controllers
@@ -244,9 +255,16 @@ until each entry is approved and shipped.
     - the policy file, the App, the enabler, the broker and reviewer templates
     - this design
 - **Controls.**
-  - **Kill switch.** The repository auto-merge setting, plus a flag only the
-    maintainer can set. When the flag is on, the App holds every check pending
-    and the enabler disarms.
+  - **Kill switch.** The switch suspends *automatic landing* only. It has two
+    layers: the repository auto-merge setting is turned off, and a flag only
+    the maintainer can set stops the enabler from arming and makes it disarm
+    every armed PR.
+    - The App keeps reviewing and posting its approval and check.
+    - So the maintainer can still merge a gated revert or any other PR by hand.
+    - Auto-merge stays off until every pending merge commitment is
+      reconciled: each armed auto-merge in the repository is listed and
+      disarmed, and it is confirmed that no merge is still in flight.
+    - Re-arming the lane needs maintainer approval.
   - **Per-class allowlist.** Held in the policy file.
   - **Append-only audit.** Each entry records:
     - repository, PR, stack, layer and head SHA
@@ -355,13 +373,13 @@ Anything unconfirmed fails closed.
 ## Current state
 
 - **Branch protection.**
-  - Neither repository has effective ruleset protection on `master` beyond the
-    required check. agent-multiplexer's `master` ruleset (18385388) has an
-    empty `ref_name.include`, so it targets no branch.
-  - agent-multiplexer's classic branch protection on `master` requires a PR with
-    zero approvals and blocks force pushes and deletions. Admin enforcement is
-    off, so administrators are exempt.
-  - pipeline-engine's `master` ruleset applies the PR rule.
+  - **agent-multiplexer.** The effective rulesets on `master` contain only the
+    required check, because the `master` ruleset (18385388) has an empty
+    `ref_name.include` and so targets no branch. Classic branch protection does
+    require a PR with zero approvals and blocks force pushes and deletions.
+    Admin enforcement is off, so administrators are exempt.
+  - **pipeline-engine.** The effective rulesets on `master` require a PR, block
+    deletion and non-fast-forward pushes, and require the `required` check.
 - **Credentials.** Agent sandboxes hold a maintainer-level GitHub credential.
   Host-side records hold the details (MA-002).
 - **CI.** Docs-only PRs skip code CI, so the `required` check passes without
@@ -381,9 +399,11 @@ Each phase is a small reviewed stack and needs explicit maintainer approval.
 
 ## Revert runbook
 
-1. Turn on the kill switch for the class, and turn off the repository
-   auto-merge setting.
-2. Open a revert PR. It goes through the gate, and the maintainer merges it.
+1. Turn on the kill switch. This turns off the repository auto-merge setting
+   and the enabler flag. Reconcile every pending auto-merge before going
+   further.
+2. Open a revert PR. The App still reviews it and posts its check, and the
+   maintainer merges it by hand.
 3. Record the finding in the calibration ledger. The class demotes
    automatically.
 4. Raise a postmortem item.
