@@ -14,8 +14,10 @@ amux metrics --agent 000eea --json
 The default summary shows totals and up to 12 workgroups by distinct observed
 PR count. Use `--all` for every row, or `--workgroup` and `--agent` individually
 for detail. Names appear only in the host text summary. JSON keeps the full
-v1 report. Open requires an explicit watcher read less than three minutes
-old. A separate unknown count covers stale or missing state. Historical
+v1 report. Open requires an explicit [watcher read](../pr-watch.md#polling)
+within twice the polling interval, inclusive (six minutes by default).
+Unchanged successful reads renew freshness. Cached and failed reads do
+not. A separate unknown count covers stale or missing state. Historical
 opened, merged and abandoned events can fall in different periods.
 Bars compare observed agent time. Wait measures time waiting on the maintainer.
 Outstanding asks are pending questions and global decision requests.

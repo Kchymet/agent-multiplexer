@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"amux/internal/prwatch"
 	"amux/internal/workload"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -140,4 +141,25 @@ func TestMetricsSummaryFreshnessAndLayout(t *testing.T) {
 			t.Fatalf("misaligned PR count at column %d in\n%s", col, out)
 		}
 	}
+}
+
+func TestMetricsSummaryAtWatcherCadence(t *testing.T) {
+	const start = 1_000_000
+	poll := prwatch.DefaultInterval.Milliseconds()
+	row := workload.Row{Group: "a", Agent: "a", Fact: workload.Fact{Kind: workload.PRLiveOpen, At: start, Entity: 1, Value: 17}}
+	rows := []workload.Row{row}
+	check := func(at int64, want string) {
+		t.Helper()
+		var b strings.Builder
+		printMetricSummary(&b, workload.Build(rows, 0, at), nil, false)
+		if !strings.Contains(b.String(), want) {
+			t.Fatalf("at %d want %s in %s", at, want, b.String())
+		}
+	}
+	check(start+poll, "1 open · 0 unknown")
+	row.At += poll + 15_000
+	check(row.At, "1 open · 0 unknown")
+	rows = append(rows, row)
+	check(row.At+2*poll, "1 open · 0 unknown")
+	check(row.At+2*poll+1, "0 open · 1 unknown")
 }
