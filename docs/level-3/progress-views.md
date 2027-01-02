@@ -1,10 +1,10 @@
 # Living project and owner progress
 
-**Local draft · [LC-012](../lifecycle-decisions.md#lc-012) · pending maintainer approval.**
+**Local draft · [LC-progress-views](../lifecycle-decisions.md#lc-progress-views) · pending maintainer approval.**
 CLI stack 383 goes first. Follow [#379](https://github.com/Kchymet/agent-multiplexer/pull/379)
 and [Harness #309](https://github.com/Kchymet/harness/pull/309) on host CLI and native TUI,
-then web, then Android. Keep one stack ready at a time. Arrange independent
-`b2d2c0` review before each maintainer merge.
+then web, then Android. For this rollout, keep one stack ready at a time.
+Arrange independent `b2d2c0` review before each maintainer merge.
 
 Rollup decisions `it-e17ef146` and `it-17004446` are proposals awaiting approval.
 
@@ -85,7 +85,7 @@ pending reviewer rounds, open decisions by kind and open stacks by readiness.
 | --- | --- | --- |
 | Decision by ask kind | Question creation or first observation, decision raise/reopen/escalation, through committed answer or earlier withdrawal, dismissal, confirmed disappearance, supersession or asking session archive | ask-hours |
 | Qualified merge wait | Open, out of draft, required checks green and unmerged, including time awaiting review | PR-hours |
-| Actionable maintainer queue | Qualified wait with landing base, correct stack order, mergeability, required approvals and current-head `b2d2c0` review confirmed. Only maintainer merge remains | PR-hours |
+| Actionable maintainer queue | Qualified wait with landing base, correct stack order, mergeability, and all applicable policy gates satisfied, including any required current-head approval by the assigned reviewer. Only maintainer merge remains | PR-hours |
 | CI | Required checks queued or running through terminal result, restarting on rerun | PR-hours |
 | Review | Assigned reviewer round awaiting verdict through verdict, cancellation or supersession | PR-hours |
 | Rework | Draft or active changes requested until both clear | PR-hours |
@@ -151,10 +151,14 @@ unknown. Show coverage per metric.
 
 ## Access and deferred cloud questions
 
-Today metrics are host-only. Future remote reads require an authenticated
-device/relay path with existing read authority. Deny unavailable access,
-clear restricted data on disconnect or revocation and keep joins on host.
-No permission changes or cloud export.
+Metrics are host-only today. Typed metadata grants no access to underlying
+evidence such as questions, answers, identities or receipts. For future
+on-demand reads over an authenticated device/relay path, the authoritative
+host checks current project, log and field permissions on every read and
+page. Deny access if scope cannot be verified. Keep joins on the host and
+results only in memory. Clear results on disconnect, revocation, account
+change or backend switch. Refetch on reconnect. No additional permissions,
+replication or cloud export.
 
 **LOCAL ONLY** · Two OPEN items from archived workgroup `5eaa99`.
 Re-raise only when cloud sharing is actually scheduled. Both are [proposals](privacy.md). Neither is approved or a current promise.
