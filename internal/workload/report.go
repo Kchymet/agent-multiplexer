@@ -2,6 +2,7 @@ package workload
 
 import (
 	"slices"
+	"time"
 
 	"amux/internal/items"
 )
@@ -15,7 +16,11 @@ type Report struct {
 	Goals              map[string][]GoalReport
 }
 
+// Open observations expire after one default watcher interval.
+const openTTL = int64(3 * time.Minute / time.Millisecond)
+
 type PR struct {
+	State                                      string `json:"-"` // preserve v1 JSON
 	Number                                     int64
 	Opened, Merged, Abandoned                  bool
 	Pushes                                     *int
@@ -134,6 +139,8 @@ func Build(rows []Row, from, now int64) Report {
 type interval struct{ start, end int64 }
 
 type prState struct {
+	live   Kind
+	liveAt int64
 	PR
 	opened, merged, closed, failing bool
 	head                            int64
@@ -165,7 +172,7 @@ func reduce(rows []Row, now int64) Summary {
 		switch f.Kind {
 		case RecoveryEnabled:
 			s.RecoveryObserved = true
-		case Push, PRSeen, Opened, Merged, Abandoned, Fail, Pass, Head:
+		case PRLiveOpen, PRLiveClosed, PRLiveMerged, PRLiveUnknown, Push, PRSeen, Opened, Merged, Abandoned, Fail, Pass, Head:
 			p := prs[f.Entity]
 			if p == nil {
 				p = &prState{}
@@ -176,6 +183,13 @@ func reduce(rows []Row, now int64) Summary {
 				p.Number = f.Value
 			}
 			switch f.Kind {
+			case PRLiveOpen, PRLiveClosed, PRLiveMerged, PRLiveUnknown:
+				if p.liveAt == f.At && p.live != 0 && p.live != f.Kind {
+					p.live = PRLiveUnknown
+				} else {
+					p.live = f.Kind
+				}
+				p.liveAt = f.At
 			case Opened:
 				p.opened = true
 				p.Number = f.Value
@@ -184,6 +198,10 @@ func reduce(rows []Row, now int64) Summary {
 				p.Number = f.Value
 			case Abandoned:
 				p.closed = true
+				if f.At >= p.liveAt {
+					p.live = PRLiveClosed
+					p.liveAt = f.At
+				}
 				p.Number = f.Value
 			case Fail, Pass:
 				add(&p.CIFailures, 0)
@@ -272,6 +290,15 @@ func reduce(rows []Row, now int64) Summary {
 		seen[k] = true
 	}
 	for _, p := range prs {
+		p.State = "unknown"
+		switch {
+		case p.merged || p.live == PRLiveMerged:
+			p.State = "merged"
+		case p.live == PRLiveClosed:
+			p.State = "closed"
+		case p.live == PRLiveOpen && p.liveAt <= now && now-p.liveAt < openTTL:
+			p.State = "open"
+		}
 		p.Opened, p.Merged, p.Abandoned = p.opened, p.merged, p.closed && !p.merged
 		if p.opened {
 			s.Opened++

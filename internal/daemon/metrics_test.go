@@ -109,7 +109,10 @@ func TestMetricsWatcherLocalOnly(t *testing.T) {
 	for _, f := range (<-d.metrics).facts {
 		rows = append(rows, w.Row{Agent: "a", Group: "g", Fact: f})
 	}
-	report := w.Build(rows, 0, time.Now().UnixMilli())
+	report := w.Build(rows, 0, 2e12+prwatch.DefaultInterval.Milliseconds())
+	if current := w.Build(rows, 0, 2e12).Domain.PRs[0].State; current != "open" || report.Domain.PRs[0].State != "unknown" {
+		t.Fatal(current, report.Domain.PRs[0].State)
+	}
 	data, _ = json.Marshal(report)
 	if report.Domain.Opened != 1 || strings.Contains(string(data), "private") || strings.Contains(string(data), "SECRET") {
 		t.Fatalf("%s", data)

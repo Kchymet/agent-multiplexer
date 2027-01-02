@@ -53,6 +53,10 @@ const (
 	Push
 	CostUSDMicros
 	MergedRevision
+	PRLiveOpen
+	PRLiveClosed
+	PRLiveMerged
+	PRLiveUnknown
 )
 
 type Definition struct {
@@ -62,6 +66,8 @@ type Definition struct {
 
 func (k Kind) Definition() Definition {
 	switch k {
+	case PRLiveOpen, PRLiveClosed, PRLiveMerged, PRLiveUnknown:
+		return Definition{Project, "event"}
 	case Running, Idle, Resolved:
 		return Definition{Project, "ms"}
 	case Tokens, GoalTokens, Cumulative:

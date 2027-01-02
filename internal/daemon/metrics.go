@@ -78,6 +78,20 @@ func (d *Daemon) metricRecovery(id string, r recoveryRecord, event string, now t
 
 func (d *Daemon) observePR(m enrich.ScopeSession, p hp.SessionPR, rev prwatch.Revision, t time.Time) {
 	fs := prFacts(p, rev.Head, t.UnixMilli())
+	// History replay calls prFacts alone. Only watcher reads refresh state.
+	if len(fs) > 0 {
+		state := fs[0] // same key, number and observation time as PRSeen
+		state.Kind = w.PRLiveUnknown
+		switch p.State {
+		case "open":
+			state.Kind = w.PRLiveOpen
+		case "closed":
+			state.Kind = w.PRLiveClosed
+		case "merged":
+			state.Kind = w.PRLiveMerged
+		}
+		fs[0] = state
+	}
 	for _, f := range fs {
 		if f.Kind == w.Merged && rev.Head != "" && rev.Merge != "" {
 			fs = append(fs, w.Fact{Kind: w.MergedRevision, At: f.At, Entity: w.PRRevision(p.Repo, p.Number, rev.Head), Value: w.CommitID(p.Repo, rev.Merge)})
