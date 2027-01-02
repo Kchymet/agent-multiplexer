@@ -15,9 +15,8 @@ import (
 // is counted is listed, and every surface (amux inbox items, the TUI panel,
 // direct clients) groups and acts on it through the helpers here.
 //
-// decision_needed items are in the list too; they are also question entries
-// (KindDecision), so the TUI shows them once, as questions, and the other
-// kinds below the questions (InboxGroups with SkipDecisions).
+// Live decisions appear as questions. Orphaned decisions stay in the
+// grouped inbox for cleanup even when the caller lists questions separately.
 
 // InboxItem is one active global inbox item. Text fields come from agents:
 // render them as plain text.
@@ -116,7 +115,7 @@ func NewInboxItem(it items.Item, maxDetail int) InboxItem {
 		PRs: it.PRs, Links: it.Links, Source: it.Source, Workgroup: it.Workgroup,
 		Created: it.Created, Updated: it.Updated,
 	}
-	if it.Kind == items.KindDecisionNeeded {
+	if it.Kind == items.KindDecisionNeeded && !it.Orphaned {
 		out.Entry = DecisionID(it)
 	}
 	return out
@@ -154,7 +153,7 @@ type InboxGroup struct {
 
 // InboxGroups groups a list by kind in items.Kinds() order, newest change
 // first within a kind; an unknown kind sorts last. SkipDecisions leaves
-// decision_needed out (the TUI lists those as questions).
+// live decisions out (the TUI lists those as questions).
 func InboxGroups(list []InboxItem, skipDecisions bool) []InboxGroup {
 	rank := map[string]int{}
 	for i, k := range items.Kinds() {
@@ -163,7 +162,7 @@ func InboxGroups(list []InboxItem, skipDecisions bool) []InboxGroup {
 	byKind := map[string][]InboxItem{}
 	var kinds []string
 	for _, it := range list {
-		if skipDecisions && it.Kind == items.KindDecisionNeeded {
+		if skipDecisions && it.Kind == items.KindDecisionNeeded && !it.Orphaned {
 			continue
 		}
 		if _, ok := byKind[it.Kind]; !ok {

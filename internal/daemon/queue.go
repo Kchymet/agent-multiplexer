@@ -492,12 +492,13 @@ func (d *Daemon) deriveQueue(src queueSources) (entries []queue.Entry, inbox []q
 	if oerr != nil {
 		errs = append(errs, fmt.Sprintf("global inbox origins: %v", oerr))
 	}
-	for _, it := range list {
-		if it.Kind != items.KindDecisionNeeded || !it.Active() {
+	// Use the projected entry ID so listing and answer lookup agree on ownership.
+	for _, it := range inbox {
+		if it.Entry == "" {
 			continue
 		}
 		entries = append(entries, queue.Entry{
-			Decision: it.Decision, ID: queue.DecisionID(it), Kind: queue.KindDecision,
+			Decision: it.Decision, ID: it.Entry, Kind: queue.KindDecision,
 			Session: it.Source, Workgroup: it.Workgroup, Item: it.ID,
 			Title: it.Title, Body: boundRunes(it.Detail, maxQueueBodyRunes), Suggest: it.Suggest,
 			PRs: it.PRs, Links: it.Links, Created: it.Created,
@@ -558,6 +559,9 @@ func inboxItems(list []items.Item, rows []core.Session, origins func([]string) (
 		}
 		source, found := known[it.Source]
 		v.Orphaned = active && (it.Orphaned || v.Archived() || source.archived || (!found && err == nil && origins != nil))
+		if v.Orphaned {
+			v.Entry = ""
+		}
 		out = append(out, v)
 	}
 	return out, err

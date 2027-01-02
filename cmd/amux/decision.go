@@ -87,7 +87,10 @@ func openDecision(o queue.Overview, id string) (queue.InboxItem, error) {
 		return queue.InboxItem{}, fmt.Errorf("use amux inbox answer <entry> <text>")
 	}
 	it, ok := findInboxItem(o, id)
-	if !ok || it.Entry == "" {
+	if ok && it.Orphaned {
+		return queue.InboxItem{}, fmt.Errorf("decision %s is orphaned, use amux inbox orphans", it.ID)
+	}
+	if !ok || it.Entry == "" || !items.Active(it.State) {
 		return queue.InboxItem{}, fmt.Errorf("no open decision %s", id)
 	}
 	return it, nil

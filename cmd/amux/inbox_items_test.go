@@ -204,3 +204,51 @@ func TestOrphanListingSuggestsBothActions(t *testing.T) {
 		t.Fatal("live item in cleanup")
 	}
 }
+
+func TestOrphanDecisionListingAndPrompt(t *testing.T) {
+	o := inboxTestOverview()
+	o.ActionableDecisions = true
+	live := o.Items[0]
+	o.Items = o.Items[:1]
+	for _, it := range []items.Item{
+		{ID: "it-00000011", Title: "Local ask", Source: "m", Workgroup: "g", Recipient: "g", State: items.StateAcknowledged},
+		{ID: "it-00000012", Title: "Global ask", Source: "old", Recipient: items.GlobalInbox(), State: items.StateOpen},
+	} {
+		it.Kind = items.KindDecisionNeeded
+		it.Orphaned = true
+		v := queue.NewInboxItem(it, 0)
+		if v.Entry != "" {
+			t.Errorf("orphan entry %s", v.Entry)
+		}
+		o.Items = append(o.Items, v)
+		for _, id := range []string{it.ID, queue.DecisionID(it)} {
+			if _, err := openDecision(o, id); err == nil {
+				t.Errorf("prompt allowed for %s", id)
+			}
+		}
+		// Older daemons may still supply an entry for an orphan.
+		v.Entry = queue.DecisionID(it)
+		for _, id := range []string{v.ID, v.Entry} {
+			if _, err := openDecision(queue.Overview{ActionableDecisions: true, Items: []queue.InboxItem{v}}, id); err == nil || !strings.Contains(err.Error(), "amux inbox orphans") {
+				t.Errorf("%s: %v", id, err)
+			}
+		}
+	}
+	o.Inbox = queue.CountInbox(o.Items)
+	var b bytes.Buffer
+	renderQueue(&b, o)
+	out := b.String()
+	for _, s := range []string{"1 pending question(s)", live.Title, "Local ask", "Global ask", "[acknowledged]", "decision_needed (2)", "2 orphaned: amux inbox orphans", "amux inbox answer " + live.Entry} {
+		if strings.Count(out, s) != 1 {
+			t.Errorf("expected %q once in %s", s, out)
+		}
+	}
+	if strings.Count(out, "amux inbox answer ") != 1 || strings.Count(out, "[orphaned]") != 2 {
+		t.Error(out)
+	}
+	for _, id := range []string{live.ID, live.Entry} {
+		if got, err := openDecision(o, id); err != nil || got.Entry != live.Entry {
+			t.Errorf("live %s: %+v %v", id, got, err)
+		}
+	}
+}
