@@ -25,6 +25,7 @@ func cmdMetrics(args []string) error {
 	fs.SetOutput(io.Discard)
 	dora := fs.Bool("dora", false, "local service delivery")
 	days := fs.Int("follow-up-days", 7, "failure follow-up")
+	all := fs.Bool("all", false, "show all workgroups")
 	agent := fs.String("agent", "", "session id")
 	group := fs.String("workgroup", "", "root id")
 	asJSON := fs.Bool("json", false, "structured output")
@@ -36,9 +37,10 @@ func cmdMetrics(args []string) error {
 		}
 	})
 	if parseErr != nil || fs.NArg() != 0 || *agent != "" && *group != "" ||
+		*all && (*agent != "" || *group != "" || *dora) ||
 		*dora && (*agent != "" || *group != "") ||
 		*days < 1 || *days > 365 || !*dora && followUpSet {
-		return errors.New("usage: amux metrics [--agent ID | --workgroup ID | --dora [--follow-up-days N]] [--json]")
+		return errors.New("usage: amux metrics [--all | --agent ID | --workgroup ID | --dora [--follow-up-days N]] [--json]")
 	}
 	now := time.Now()
 	cut, err := workload.Cutoff(now)
@@ -83,7 +85,15 @@ func cmdMetrics(args []string) error {
 	if *asJSON {
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
-	printMetrics(os.Stdout, report)
+	if *agent != "" || *group != "" {
+		printMetrics(os.Stdout, report)
+	} else {
+		names, err := db.MetricRootNames()
+		if err != nil {
+			return errors.New("local metrics names unavailable")
+		}
+		printMetricSummary(os.Stdout, report, names, *all)
+	}
 	return nil
 }
 

@@ -6,12 +6,19 @@ commands on the host.
 
 ```sh
 amux metrics
+amux metrics --all
 amux metrics --workgroup 5eaa99
 amux metrics --agent 000eea --json
 ```
 
-The default report shows the local domain total, workgroups, goals and
-agents. Filters narrow the entire report, including the total. A standalone
+The default summary shows totals and up to 12 workgroups by distinct observed
+PR count. Use `--all` for every row, or `--workgroup` and `--agent` individually
+for detail. Names appear only in the host text summary. JSON keeps the full
+v1 report. Open requires an explicit watcher read less than three minutes
+old. A separate unknown count covers stale or missing state. Historical
+opened, merged and abandoned events can fall in different periods.
+Bars compare observed agent time. Outstanding counts unanswered asks,
+resolved counts closed items. Filters narrow the entire report, including the total. A standalone
 session is its own root. The domain is exactly one SQLite registry. Hosts,
 pools and external providers are never combined. A session client cannot
 read metrics, even for its own group. There is no metrics RPC, dashboard,

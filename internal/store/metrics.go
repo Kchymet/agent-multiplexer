@@ -235,3 +235,22 @@ func (d *DB) MetricHistory(s MetricSession, cut int64) []w.Fact {
 	}
 	return fs
 }
+
+// MetricRootNames is for the host text summary only. Keep names out of facts
+// and versioned reports, and avoid loading session prompts.
+func (d *DB) MetricRootNames() (map[string]string, error) {
+	rows, err := d.sql.Query("SELECT id,name FROM sessions WHERE root_id=''")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	names := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		names[id] = name
+	}
+	return names, rows.Err()
+}
