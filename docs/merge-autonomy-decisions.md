@@ -1,209 +1,318 @@
 # Merge autonomy decision record
 
-Decisions for [independent AI review sufficient to merge](merge-autonomy.md).
-This is an append-only record. Never rewrite or remove an entry; append
-clarifications, supersessions and reversals with links to the entries they
-change. Inbox references need access to the originating host. This record
-approves no PR, changes no ruleset and activates nothing.
+Decisions and supporting evidence for
+[independent AI review sufficient to merge](merge-autonomy.md). Once this file
+is on the default branch, the record is append-only. Never rewrite or remove an
+entry after that. Append clarifications, supersessions and reversals, each
+linked to the entry it changes. Inbox references need access to the originating
+host. This record approves no PR, changes no ruleset and activates nothing.
 
 ## Curated view
 
 [MA-001](#ma-001) is the only **approved** entry, and it approves design
-direction only. Merge enforcement combines an actual approval from a dedicated
-reviewer GitHub App with a required check pinned to that App, which verifies
-the approval on the exact current head SHA. The existing PR rule and the
-`required` check stay in place. Enforcement needs isolated tests first.
-Activation needs a separate maintainer approval.
+direction only. [MA-002](#ma-002) to [MA-009](#ma-009) are **proposed** and wait
+for the maintainer. Today's rules hold until each entry is approved and
+shipped.
 
-[MA-002](#ma-002) to [MA-008](#ma-008) are **proposed** and waiting for the
-maintainer. Today's rules hold until each entry is approved and shipped: agents
-never merge or enable auto-merge, and the maintainer merges whole stacks.
-
-## Complete append-only record
+## Complete record
 
 ### MA-001
 
-- **Status:** APPROVED, design direction only. Recorded 2027-01-01 from the
+- **Status.** APPROVED, design direction only. Recorded 2027-01-01 from the
   maintainer's answer to inbox item `it-a089e90c`.
-- **What:**
-  - The merge gate combines two things: an actual approving review from a
-    dedicated, least-privilege reviewer GitHub App, and a required status
-    check pinned to that App's integration ID.
-  - Only that App posts the check. It passes only when the App's own
-    non-dismissed approval has a `commit_id` equal to the PR's current head
-    SHA.
-  - An approval never counts once it is stale after a push or a rebase. That
-    includes an approval GitHub retains because a stack rebase left the diff
-    unchanged.
+- **What.**
+  - The merge gate has two parts. One is an actual approving review from a
+    dedicated, least-privilege reviewer GitHub App. The other is a required
+    status check pinned to that App's integration ID, which only that App posts.
+  - The check passes only while the App's own non-dismissed approval has a
+    `commit_id` equal to the PR's current head SHA.
+  - An approval that is stale after a push or rebase never counts. That includes
+    an approval GitHub retains because a stack rebase left the diff unchanged.
   - The existing pull-request rule and the `required` check stay intact.
-- **Conditions:**
-  - Enforcement ships only after isolated enforcement tests pass
-    ([MA-003](#ma-003)).
-  - Activation of any merge lane is a separate, later maintainer approval.
-- **Why:**
-  - GitHub cannot require an approval from a specific App. Required reviewers
-    are teams only and are unavailable on user-owned repositories, and
-    CODEOWNERS accepts only users and teams.
-  - It is unconfirmed whether App approvals count toward the approval count.
-  - A stack rebase retains approvals even with stale dismissal on.
-  - A check pinned to one integration can be satisfied only by that App, and
-    it belongs to one commit. It therefore binds the real approval to the
-    exact head and fails closed on any new head.
-- **Alternatives:**
-  - The approval alone: not SHA-bound across a rebase, and not enforceable for
-    one App.
-  - The check alone: there is no actual approval to audit on the PR.
-  - A custom merge bot: it holds merge credentials.
-- **Attribution and approvers:** Agent design in workgroup fad8dc. Maintainer
-  decision relayed by the coordinator. Individual identity verification is not
-  recorded here.
+- **Conditions.** Enforcement ships only after the isolated enforcement tests
+  in [MA-003](#ma-003) pass. Activating any lane is a separate, later maintainer
+  approval.
+- **Why.**
+  - GitHub cannot require an approval from a specific App
+    ([constraints](#verified-github-constraints)).
+  - Approvals survive stack rebases.
+  - A pinned check can be satisfied only by that App, and it belongs to one
+    commit.
+- **Alternatives rejected.**
+  - Approval alone: not bound to a SHA, and not specific to the App.
+  - Check alone: no actual approval to audit.
+  - A merge bot: it would hold merge credentials.
+- **Attribution.** Agent design in workgroup fad8dc. Maintainer decision relayed
+  by the coordinator. Individual identity is unverified.
 
 ### MA-002
 
-- **Status:** PROPOSED. A prerequisite for any enforcement or lane.
-- **What:** Agent sandboxes stop using the maintainer's GitHub token. Agents
-  author and push with a separate least-privilege identity:
-  - contents write on non-default branches only
-  - pull requests write
-  - no admin, workflow, ruleset, settings or bypass access
-- **Why:** On 2027-01-01 agents authenticate as the maintainer's user account.
-  The token has `repo` and `workflow` scopes and admin on both repositories.
-  As a result:
-  - "No agent gets merge credentials" is false today.
-  - The maintainer cannot approve an agent-authored PR (authors cannot approve
-    their own PRs).
-  - No rule can tell agent actions from maintainer actions.
-- **Alternatives:**
-  - Keep the shared token and rely on instructions. This is rejected, because
-    instructions are not enforcement.
-  - A machine user instead of an App. This is acceptable if it has equivalent
-    scopes.
-- **Recommendation:** an author GitHub App per repository, with short-lived
-  installation tokens brokered by the host.
+- **Status.** PROPOSED. A prerequisite for any enforcement or lane.
+- **What.**
+  - Agent sandboxes never hold raw GitHub tokens.
+  - A host broker authorizes each operation and executes it with a
+    short-lived, least-privilege identity that is separate from the
+    maintainer's.
+  - The broker enforces an allowlist of repository, ref and operation. It
+    permits pushes to the session's own non-default branches and PR create,
+    update, ready and comment operations.
+  - The broker denies:
+    - merging and enabling auto-merge
+    - approving
+    - ruleset, settings and workflow changes
+    - pushes to the default branch
+    - any bypass
+  - Each request and decision is audited.
+- **Why.**
+  - Today agents hold a maintainer-level credential. Only instructions stop an
+    agent from merging or changing rules.
+  - Agent and maintainer actions are indistinguishable.
+  - The maintainer's account authors agent PRs, so it cannot approve them.
+  - Credential details stay out of public docs and live in host-side records.
+- **Alternatives.**
+  - Keep the shared credential. Rejected.
+  - Give agents scoped tokens directly. Rejected, because a raw token escapes
+    operation-level policy.
 
 ### MA-003
 
-- **Status:** PROPOSED test plan. Isolated enforcement tests are required by
-  [MA-001](#ma-001).
-- **What:** Rehearse in a scratch repository of the same ownership type, with
-  test Apps. Nothing changes in agent-multiplexer or pipeline-engine. Each case
-  records its expected and observed results:
-  1. App approval at head H, then a push to H′. The check on H′ fails. The old
-     approval does not count.
-  2. A GitHub stack rebase retains the approval. Its `commit_id` differs from
-     the new head, so the check fails until the App approves again.
-  3. A same-named check posted by Actions, another App or a user does not
-     satisfy the pinned rule.
-  4. Strict mode in a stack: when the base moves, every layer is blocked.
-  5. A draft lower layer blocks auto-merge with `includeStack`.
-  6. Auto-merge with a mismatched `expectedHeadOid` is rejected.
-  7. A push to a lower layer after auto-merge is enabled blocks the merge.
-  8. Turning the repository auto-merge setting off affects pending
-     auto-merges. Record exactly how.
-  9. A suspended App blocks every merge. Break glass through a ruleset change
-     works and is audited.
-  10. The maintainer's approval at the exact head produces `success: maintainer`.
-  11. The author identity cannot post the pinned check, change rulesets,
-      enable the lane or impersonate the App.
-  12. Queue prefix landing, if a merge queue is available to user-owned
-      repositories.
-  13. Whether an App approval counts toward the approval count (informational
-      only).
-- **Fail closed:** any unconfirmed behaviour keeps that path off.
+- **Status.** PROPOSED. This is the isolated enforcement test plan that
+  [MA-001](#ma-001) requires.
+- **What.**
+  - Run in a scratch repository with the same ownership type and rulesets,
+    using test Apps. Never touch agent-multiplexer or pipeline-engine.
+  - Record the expected result, the observed result and API evidence for each
+    case.
+  - Any case that fails or cannot be shown keeps the lane off (fail closed).
+  - Webhook-driven cleanup does not count as a control, because it races the
+    merge.
+- **Approval and head.**
+  1. An approval at head H, followed by a push to H′: the check fails on H′, and
+     the old approval does not count.
+  2. A GitHub stack rebase that retains the approval: the check fails until the
+     App approves the new head again.
+  3. Dismissing the App's approval: the check fails, even on the same SHA.
+  4. A same-named check from Actions, another App or a user does not satisfy
+     the pinned rule.
+- **Whole stack at execution.** GitHub itself must refuse the merge in each of
+  these cases:
+  5. Same-SHA reuse after a retarget: a layer's base changes while its head SHA
+     stays the same.
+  6. A layer is added to or removed from the stack while the other heads stay
+     the same.
+  7. A layer is toggled to draft after the gate passed.
+  8. The base moves after the gate passed (strict mode, evaluated per layer).
+  9. A lower layer gets a new push after auto-merge was armed.
+- **Arming and authorization.**
+  10. Arming `enablePullRequestAutoMerge` (with `includeStack` and
+      `expectedHeadOid`) succeeds while the gate is pending, and the merge
+      executes only after the App completes the check.
+  11. Arming when everything is already green is refused or impossible.
+  12. The kill switch and App suspension race a pending auto-merge: no merge
+      may execute after either takes effect.
+  13. The broker identity cannot post the pinned check, approve as the App,
+      merge, arm auto-merge or change rules.
+  14. The maintainer can merge an excluded-class PR once the App has approved
+      it. A maintainer-authored PR is approvable by the App.
+- **Informational only.** Whether an App approval counts toward the approval
+  count.
 
 ### MA-004
 
-- **Status:** PROPOSED.
-- **What:**
-  - Stacks merge through GitHub auto-merge. A deterministic enabler with no
-    model enables it on the top PR with `includeStack` and `expectedHeadOid`,
-    and only after every layer's pinned check passes.
-  - A merge queue is used only where GitHub offers it to the repository.
-  - The LLM reviewer never holds write access.
-- **Why:**
-  - Merge-async and the GraphQL merge inputs guard only one head SHA. They
-    have no layer vector and no base guard.
-  - The per-layer pinned checks and strict mode supply the vector and base
-    guards inside GitHub's own evaluation, so merging happens because the rules
-    are satisfied.
-- **Not proposed:** an enabler or service calling merge-async, or any other
-  async merge path. That would need its own separate approval.
-- **Open:** who enables auto-merge. The alternative is the author identity at
-  ready time.
+- **Status.** PROPOSED.
+- **What.**
+  - Merge whole stacks with GitHub auto-merge, armed on the top PR with
+    `includeStack` and `expectedHeadOid`.
+  - A deterministic enabler with no model arms it while the App's check is still
+    pending. GitHub documents auto-merge as offered only when a PR cannot merge
+    immediately.
+  - After arming, the App re-reads the stack, the base and its approvals, then
+    completes the check. That completion triggers the merge.
+  - The LLM reviewer never holds write access. Agents cannot arm (MA-002).
+- **No merge queue here.** Both repositories are owned by a user account. The
+  reviewer reported that documented queue eligibility excludes them, which is
+  unconfirmed in the docs text. CI has no `merge_group` trigger. A branch that
+  requires a queue ignores the repository auto-merge switch, which is one of the
+  kill-switch layers. So queues are excluded.
+- **Why.**
+  - merge-async and the GraphQL merge inputs guard only one head SHA. They have
+    no layer vector and no base guard.
+  - Server-side evaluation at execution must supply those guards.
+  - If [MA-003](#ma-003) cases 5 to 12 fail, the lane stays off. This design
+    does not substitute a custom merge caller.
+- **Not proposed.** merge-async or any other async merge path. Each needs
+  separate approval.
 
 ### MA-005
 
-- **Status:** PROPOSED amendment of the dependent-draft rule in
-  [stacked PRs](stacked-prs.md), for the lane only.
-- **What:**
-  - The current rule is: "Keep member-base PRs draft until natively retargeted
-    and verified."
-  - Under the amendment, every layer of a linked and verified native stack is
-    marked ready together.
+- **Status.** PROPOSED amendment of the dependent-draft rule in
+  [stacked PRs](stacked-prs.md). It applies to the lane only.
+- **What.**
+  - All layers of a linked, verified native stack are marked ready together.
   - The App fails every layer's check while any layer is a draft.
-  - Each layer verdict must also hold "safe to land without the layers above".
-- **Why:**
-  - Draft PRs cannot merge, so under today's rule no whole stack is ever
-    mergeable at once. The result is a prefix-by-prefix, one-layer-per-cycle
-    merge.
-  - The pinned, SHA-bound check makes draft state unnecessary as a gate.
-  - The per-layer "safe alone" criterion makes any queue prefix a reviewed
-    state.
-- **Alternatives:** keep the rule and accept serial prefix merges. This is
-  safe, but slower, and it lands partial stacks.
+  - Prefix landing is denied. The enabler arms only the top with
+    `includeStack`, no queue is used, and agents cannot arm.
+  - A stack merges whole or not at all.
+- **Why.**
+  - Draft PRs cannot merge, so today's rule never lets a whole stack merge at
+    once.
+  - A prefix that lands leaves a state nobody reviewed as a unit.
+- **Alternatives.** Serial merges of the bottom layer only. These are safe but
+  land partial stacks. Rejected for the lane.
 
 ### MA-006
 
-- **Status:** PROPOSED.
-- **What:**
-  - Eligibility is computed from a versioned policy file read from the
-    **base** branch, with paths matched on both rename sides. Unknown paths are
-    excluded.
-  - The maintainer approves policy versions and class promotions. There is no
-    per-stack human enrollment in an eligible lane.
-  - Changing the policy file is an excluded class.
-- **Why:** Enrolling each stack keeps the maintainer as the bottleneck. Reading
-  policy from the base branch stops a PR from loosening its own policy.
-- **Enrollment authority:** maintainer only, through an excluded-class PR.
+- **Status.** PROPOSED.
+- **What.**
+  - Eligibility is computed from a versioned policy file read from the **base**
+    branch.
+  - Paths are matched on both sides of renames. Unknown paths are excluded.
+  - The maintainer approves policy versions and class promotions, not stacks.
+    There is no per-stack human enrollment in an eligible lane.
+  - Changing the policy file is an excluded class, so only the maintainer
+    holds enrollment authority.
+- **Why.**
+  - Enrolling each stack keeps the bottleneck.
+  - Reading the policy from the base branch means a PR never grades itself.
 
 ### MA-007
 
-- **Status:** PROPOSED defaults.
-- **Promotion** requires all of:
-  - a shadow period of at least 14 days
-  - at least N eligible stacks, with N=30 for Tier 1 and N=60 for Tier 2
-  - zero missed blockers
-  - correct replays of pipeline-engine stacks 336 (flag all blockers) and 355
-    (block)
-  - a maintainer-overruled false-block rate of at most 20%
-  - complete audit records
-- **Demotion** to shadow is automatic on any of:
-  - a missed blocker
-  - a change of reviewer model, harness or prompt (re-calibrate over 10
-    stacks)
-  - a policy-version mismatch
-  - an audit write failure
-- **Why:** With zero misses in N trials, the 95% upper bound on the miss rate is
-  about 3/N. Calibration belongs to one reviewer version.
+- **Status.** PROPOSED defaults.
+- **Promotion** requires all of the following:
+  - A shadow period of at least 14 days.
+  - At least N eligible stacks whose full 14-day post-merge outcome window has
+    closed. N is 30 for Tier 1 and 60 for Tier 2.
+  - Zero missed blockers.
+  - The replay acceptance tests pass (they are not counted as samples):
+    - pipeline-engine stack 336 (PRs 328, 334, 342, 346, 326): every reported
+      activation blocker is flagged.
+    - stack 355 (PRs 314, 318, 319, 330): the stack is blocked.
+  - A false-block rate, as overruled by the maintainer, of at most 20%.
+  - Complete audit records.
+- **Demotion** to shadow is automatic on any of the following:
+  - A missed blocker.
+  - A change to the reviewer model, harness or prompt. Recalibrate with the
+    full N again, because a short resample cannot support the stated bounds.
+  - A mismatched policy version.
+  - An audit write failure.
+- **Why.** With zero misses in N, the 95% upper bound on the miss rate is about
+  3/N: 10% for Tier 1 and 5% for Tier 2.
 
 ### MA-008
 
-- **Status:** PROPOSED.
-- **Classes:**
-  - Tier 1: docs, tests and declared default-off code. One independent
-    reviewer.
-  - Tier 2: ordinary changes. Two independent reviewers, at least one from a
-    different family than the author. Requires decision d-bhzcfhgn5q.
-- **Maintainer-merged:** production activation or default changes, IAM and
-  grants, secrets, rulesets and settings, CI, release and signing, dependency
-  manifests, and the merge gate itself.
-- **Controls:**
-  - A two-layer kill switch: the repository auto-merge setting, and a
-    maintainer-only flag.
-  - A per-class allowlist.
-  - An append-only audit trail.
-  - A revert runbook.
-  - Rate limits: one lane stack in flight, 2 an hour, 6 a day, and a 24-hour
-    hold after any revert.
-- **Reuse:** workgroup 06f487's identity canonicalization and risk-matrix
-  governance, without duplicating them.
+- **Status.** PROPOSED.
+- **Classes.**
+  - **Tier 1:** docs prose, tests, and code behind a declared default-off flag
+    whose default and activation paths are unchanged. One independent reviewer.
+  - **Tier 2:** ordinary changes. Two independent reviewers, at least one from a
+    different family than the author. Tier 2 waits on d-bhzcfhgn5q.
+  - **Excluded** (maintainer-merged):
+    - production activation or changes to defaults, IAM and grants, secrets
+    - rulesets and settings, CI (`.github/**`), release and signing
+    - dependency manifests
+    - the policy file, the App, the enabler, the broker and reviewer templates
+    - this design
+- **Controls.**
+  - **Kill switch.** The repository auto-merge setting, plus a flag only the
+    maintainer can set. When the flag is on, the App holds every check pending
+    and the enabler disarms.
+  - **Per-class allowlist.** Held in the policy file.
+  - **Append-only audit.** Each entry records:
+    - repository, PR, stack, layer and head SHA
+    - base SHA and stack vector
+    - policy commit
+    - reviewer identities and versions, and the independence evaluation
+    - findings and the check run
+    - arm and merge events
+  - **Rate limits.** One lane stack in flight per repository, at most 6 lane
+    merges a day, and a 24-hour hold after any revert.
+- **Reuse.** 06f487's identity canonicalization and risk-matrix governance. This
+  design does not duplicate them.
+
+### MA-009
+
+- **Status.** PROPOSED: no exception by default.
+- **What.** The App's approval stays mandatory for every merge. If the App is
+  down, dissents or is suspended, merges are blocked (fail closed) until it is
+  restored. Overriding the App requires an exception the maintainer explicitly
+  authorizes, recorded as an appended entry with the PR, SHA and reason. The
+  mechanism is an audited ruleset change made through change management.
+- **Why.** MA-001 makes the approval mandatory. A maintainer-only success path
+  would contradict it.
+
+## Verified GitHub constraints
+
+These were checked against docs.github.com and the live API on 2027-01-01.
+Anything unconfirmed fails closed.
+
+- **Stacks and approvals.**
+  - Stacks merge bottom-up as one operation. A contiguous prefix from the
+    bottom can merge.
+  - Every layer is evaluated against the rules of the stack base.
+  - A rebase "retain[s] approvals if a diff has not changed, even if you have
+    the dismiss stale approvals rule enabled"
+    ([merging stacked PRs](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-stacked-pull-requests),
+    [reference](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests)).
+  - A queue ejection removes the layers above, so a prefix can land.
+- **Single-SHA merge inputs.** The merge-async REST endpoint and the GraphQL
+  `enablePullRequestAutoMerge` and `enqueuePullRequest` mutations each take one
+  expected head SHA.
+- **Auto-merge.**
+  - "The option to enable auto-merge is shown only on pull requests that cannot
+    be merged immediately"
+    ([auto-merge](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request)).
+  - It needs the repository setting, which is currently off, and write access.
+  - A queue-required branch ignores that setting.
+- **Pinned checks.** A required check can be pinned to an App: "If the status is
+  set by any other person or integration, merging won't be allowed"
+  ([available rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)).
+- **Approvals and reviewers.**
+  - Required approvals count only from reviewers with write permission.
+  - Required reviewers must be teams, and that rule is unavailable on
+    user-owned repositories.
+  - CODEOWNERS accepts only users and teams.
+  - Bypass lists are for organizations only.
+- **Unconfirmed:**
+  - merge queue eligibility for user-owned repositories
+  - whether an App approval counts toward the approval count
+  - whether strict mode applies per layer
+  - whether a draft blocks `includeStack`
+  - what the API does when asked to arm an already-green PR
+
+## Current state
+
+- **Branch protection.**
+  - Neither repository has effective ruleset protection on `master` beyond the
+    required check. agent-multiplexer's `master` ruleset (18385388) has an
+    empty `ref_name.include`, so it targets no branch.
+  - agent-multiplexer's classic branch protection on `master` requires a PR with
+    zero approvals and blocks force pushes and deletions. Admin enforcement is
+    off, so administrators are exempt.
+  - pipeline-engine's `master` ruleset applies the PR rule.
+- **Credentials.** Agent sandboxes hold a maintainer-level GitHub credential.
+  Host-side records hold the details (MA-002).
+- **CI.** Docs-only PRs skip code CI, so the `required` check passes without
+  tests.
+
+## Rollout
+
+Each phase is a small reviewed stack and needs explicit maintainer approval.
+
+| Phase | Content |
+| --- | --- |
+| 0 | This design |
+| 1 | The broker (MA-002) and the isolated enforcement tests (MA-003) |
+| 2 | The reviewer App in shadow, with a non-required check and the calibration ledger |
+| 3 | The App approval and pinned check required on every PR. The lane stays off, and the maintainer merges. |
+| 4 | The Tier 1 lane, when MA-003 and MA-007 hold |
+| 5 | The Tier 2 lane, after d-bhzcfhgn5q |
+
+## Revert runbook
+
+1. Turn on the kill switch for the class, and turn off the repository
+   auto-merge setting.
+2. Open a revert PR. It goes through the gate, and the maintainer merges it.
+3. Record the finding in the calibration ledger. The class demotes
+   automatically.
+4. Raise a postmortem item.
+5. Re-enable the class only with maintainer approval after recalibration.
