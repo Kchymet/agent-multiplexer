@@ -2,7 +2,7 @@
 
 ## Curated view
 
-[LC-009](#lc-009) supersedes the historical [LC-008 draft](#lc-008). Group by required stored type, isolate incompatible peers and use 30 complete UTC days for service DORA. Model approval remains separate.
+[LC-010](#lc-010) approves required stored types and corrects [LC-009](#lc-009). Carry forward existing enrollments by incarnation. Only confirmed absence becomes ad hoc. Keep peer version mismatch and 30 complete UTC days for service DORA. [LC-008](#lc-008) is historical.
 
 [LC-007](#lc-007) requires future UX coverage for every type and artifact operation on dashboard, CLI, web and Android.
 
@@ -67,3 +67,9 @@ Never rewrite or remove an entry. Append clarifications, supersessions and rever
 - **What and when** — On 2027-01-01 the maintainer answered `it-331348a5` and `it-6464f004`, superseding [LC-008](#lc-008) and its [original draft](https://github.com/Kchymet/agent-multiplexer/blob/bddda1d4a8fa1ec6b4d43a40acaf19fcd3ebcdc9/docs/workgroup-list.md). The [revised proposal](workgroup-list.md) requires every session and workgroup to store a type and every peer to report it. Creation without a type defaults to `ad-hoc`. Migrate all existing rows to `ad-hoc` once. Enrollment changes type. Owners show the last 30 complete UTC days with explicit coverage and unknown for missing observations. Keep service-specific periods in detail.
 - **Why and alternatives** — A missing type signals peer version mismatch. Both the draft fallback and an Unknown section would disguise incompatibility. A common DORA window allows comparison across services.
 - **Attribution and approval** — Maintainer answers recorded in the restricted amux items above, relayed by coordinator bc9ac6. See [PR #379 and discussion](https://github.com/Kchymet/agent-multiplexer/pull/379). Separate model approval `it-e4f981d5` covers storage, migration and JSON/wire changes. No implementation, permission change or rollout authorized.
+
+### LC-010
+
+- **What and when** — On 2027-01-01 the maintainer approved the [required type model](workgroup-list.md#approved-model) under `it-e4f981d5`, superseding the blanket reset and pending approval in [LC-009](#lc-009). Migrate active and archived rows atomically once by incarnation. Preserve each enrollment kind. Only confirmed absence becomes `ad-hoc`. Abort on ambiguity.
+- **Why and alternatives** — Resetting every row would erase real roles, including reviewer `b2d2c0`. Short IDs can be reused. Keep lifecycle evidence and authorization intact. No additional model approval is required.
+- **Attribution and delivery** — Maintainer correction relayed by coordinator bc9ac6 for [PR #379](https://github.com/Kchymet/agent-multiplexer/pull/379). Deliver CLI/TUI, then web, then Android, one ready stack at a time. The coordinator arranges independent pre-merge review by `b2d2c0` for each stack. Maintainer merges.
