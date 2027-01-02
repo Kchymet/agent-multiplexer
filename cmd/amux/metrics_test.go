@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
 	"amux/internal/workload"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestMetricsRestricted(t *testing.T) {
@@ -92,5 +94,50 @@ func TestMetricsSummary(t *testing.T) {
 	data, err := json.Marshal(r)
 	if err != nil || strings.Contains(string(data), "PRIVATE") || strings.Contains(string(data), `"State"`) {
 		t.Fatal(string(data), err)
+	}
+}
+
+func TestMetricsSummaryFreshnessAndLayout(t *testing.T) {
+	const now = 1_000_000
+	var rows []workload.Row
+	for i := range 91 {
+		at := int64(now - 600_000)
+		if i >= 71 {
+			at = now - 30_000
+		}
+		group := []string{"a00000", "b00000", "c00000"}[i%3]
+		rows = append(rows, workload.Row{Group: group, Agent: group, Fact: workload.Fact{Kind: workload.PRLiveOpen, At: at, Entity: int64(i + 1), Value: int64(i + 1)}})
+	}
+	r := workload.Build(rows, 0, now)
+	r.Domain.Outstanding, r.Domain.Resolved = 5, 9
+	names := map[string]string{"a00000": "Gwynlith launch", "b00000": "配信チーム", "c00000": "Android 📱 and a long name"}
+	var b strings.Builder
+	printMetricSummary(&b, r, names, false)
+	out := b.String()
+	rest := out
+	for _, want := range []string{"20 open · 71 unknown", "Running", "Idle", "Waiting on maintainer", "Inbox   5 outstanding asks · 9 resolved items (includes dismissals)", "Workgroups by PRs", "Gwynlith launch", "配信チーム", "Android 📱", "…"} {
+		_, after, ok := strings.Cut(rest, want)
+		if !ok {
+			t.Fatalf("missing or misplaced %q in\n%s", want, out)
+		}
+		rest = after
+	}
+	col := -1
+	for line := range strings.SplitSeq(out, "\n") {
+		if ansi.StringWidth(line) > 80 {
+			t.Fatalf("line exceeds 80 cells: %s", line)
+		}
+		if strings.HasPrefix(line, "ID ") {
+			col = ansi.StringWidth(line[:strings.Index(line, "PRs")]) + 3
+		}
+		id, _, _ := strings.Cut(line, " ")
+		if _, ok := names[id]; !ok {
+			continue
+		}
+		count := strconv.Itoa(len(r.Workgroups[id].PRs))
+		prefix, _, ok := strings.Cut(line, " "+count+" ")
+		if !ok || ansi.StringWidth(prefix)+1+len(count) != col {
+			t.Fatalf("misaligned PR count at column %d in\n%s", col, out)
+		}
 	}
 }

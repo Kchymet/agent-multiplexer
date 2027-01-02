@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"amux/internal/workload"
@@ -47,20 +46,22 @@ func metricCounts(s workload.Summary) (open, unknown int, failures string) {
 	return open, unknown, strconv.Itoa(n)
 }
 
-func metricLabel(s string) string {
+func metricLabel(s string, width int) string {
 	if s == "" {
-		return "-"
+		s = "-"
 	}
 	q := strconv.Quote(s)
-	return ansi.Truncate(q[1:len(q)-1], 28, "…")
+	label := ansi.Truncate(q[1:len(q)-1], width, "…")
+	return label + strings.Repeat(" ", max(0, width-ansi.StringWidth(label)))
 }
 
 func printMetricSummary(out io.Writer, r workload.Report, names map[string]string, all bool) {
 	d := r.Domain
 	open, unknown, ci := metricCounts(d)
-	fmt.Fprintf(out, "Local metrics · %s to %s UTC · partial observations · ? unknown · + incomplete\n", time.UnixMilli(r.FromMS).UTC().Format("2006-01-02 15:04"), time.UnixMilli(r.ThroughMS).UTC().Format("2006-01-02 15:04"))
-	fmt.Fprintf(out, "%d workgroups · %d agents · %d PRs · %d opened · %d merged · %d abandoned · %d open · %d unknown · %s CI failures\n", len(r.Workgroups), len(r.Agents), len(d.PRs), d.Opened, d.Merged, d.Abandoned, open, unknown, ci)
-	fmt.Fprintf(out, "Inbox   %d outstanding · %d resolved\n\n", d.Outstanding, d.Resolved)
+	fmt.Fprintf(out, "Local metrics · %s to %s UTC\nPartial observations · ? unknown · + incomplete\n", time.UnixMilli(r.FromMS).UTC().Format("2006-01-02 15:04"), time.UnixMilli(r.ThroughMS).UTC().Format("2006-01-02 15:04"))
+	fmt.Fprintf(out, "%d workgroups · %d agents · %d PRs\n", len(r.Workgroups), len(r.Agents), len(d.PRs))
+	fmt.Fprintf(out, "%d opened · %d merged · %d abandoned\n", d.Opened, d.Merged, d.Abandoned)
+	fmt.Fprintf(out, "%d open · %d unknown · %s CI failures\n\n", open, unknown, ci)
 	times := []*int64{d.RunningMS, d.IdleMS, d.BlockedOnMaintainerMS}
 	var total float64
 	for _, v := range times {
@@ -76,6 +77,7 @@ func printMetricSummary(out io.Writer, r workload.Report, names map[string]strin
 		}
 		fmt.Fprintf(out, "%-21s  %-24s %s\n", label, strings.Repeat("█", width), metricDuration(v))
 	}
+	fmt.Fprintf(out, "\nInbox   %d outstanding asks · %d resolved items (includes dismissals)\n", d.Outstanding, d.Resolved)
 	ids := slices.Collect(maps.Keys(r.Workgroups))
 	slices.SortFunc(ids, func(a, b string) int {
 		return cmp.Or(cmp.Compare(len(r.Workgroups[b].PRs), len(r.Workgroups[a].PRs)), cmp.Compare(a, b))
@@ -84,9 +86,10 @@ func printMetricSummary(out io.Writer, r workload.Report, names map[string]strin
 		fmt.Fprintln(out, "No retained observations")
 		return
 	}
-	fmt.Fprintln(out, "\nWorkgroups by PRs")
-	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tName\tPRs\tOpened\tMerged\tOpen\tUnknown\tCI failures\tWaiting on maintainer")
+	fmt.Fprintln(out, "\nWorkgroups by PRs · Wait = waiting on maintainer")
+	const row = "%s %s %4s %6s %6s %4s %7s %7s %10s\n"
+	const idWidth, nameWidth = 6, 18
+	fmt.Fprintf(out, row, metricLabel("ID", idWidth), metricLabel("Name", nameWidth), "PRs", "Opened", "Merged", "Open", "Unknown", "CI fail", "Wait")
 	limit := len(ids)
 	if !all {
 		limit = min(limit, 12)
@@ -94,9 +97,9 @@ func printMetricSummary(out io.Writer, r workload.Report, names map[string]strin
 	for _, id := range ids[:limit] {
 		s := r.Workgroups[id]
 		o, u, c := metricCounts(s)
-		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%d\t%d\t%s\t%s\n", metricLabel(id), metricLabel(names[id]), len(s.PRs), s.Opened, s.Merged, o, u, c, metricDuration(s.BlockedOnMaintainerMS))
+		fmt.Fprintf(out, row, metricLabel(id, idWidth), metricLabel(names[id], nameWidth),
+			strconv.Itoa(len(s.PRs)), strconv.Itoa(s.Opened), strconv.Itoa(s.Merged), strconv.Itoa(o), strconv.Itoa(u), c, metricDuration(s.BlockedOnMaintainerMS))
 	}
-	w.Flush()
 	if limit < len(ids) {
 		fmt.Fprintf(out, "… %d more (use --all)\n", len(ids)-limit)
 	}

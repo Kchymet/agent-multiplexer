@@ -17,8 +17,11 @@ for detail. Names appear only in the host text summary. JSON keeps the full
 v1 report. Open requires an explicit watcher read less than three minutes
 old. A separate unknown count covers stale or missing state. Historical
 opened, merged and abandoned events can fall in different periods.
-Bars compare observed agent time. Outstanding counts unanswered asks,
-resolved counts closed items. Filters narrow the entire report, including the total. A standalone
+Bars compare observed agent time. Wait measures time waiting on the maintainer.
+Outstanding asks are pending questions and global decision requests.
+Resolved items count closures across item kinds, including dismissals.
+A closure need not represent an answer. Filters narrow the entire report,
+including the total. A standalone
 session is its own root. The domain is exactly one SQLite registry. Hosts,
 pools and external providers are never combined. A session client cannot
 read metrics, even for its own group. There is no metrics RPC, dashboard,
