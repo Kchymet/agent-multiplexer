@@ -1014,8 +1014,10 @@ func Dispatch(ctx context.Context, a core.Action, stopEngine func(id string)) (s
 	if err := GuardOpenPRs(ctx, a); err != nil {
 		return "", err
 	}
-	// Commit archive policy and item ownership before stopping the runtime.
+	// Commit retirement policy and item ownership before stopping the runtime.
 	switch a.Action {
+	case core.ActionRmRepo:
+		return "", removeRepo(a.ID, stopEngine)
 	case core.ActionSetArchived, core.ActionArchive:
 		if a.Action == core.ActionArchive || a.Fields["archived"] == "true" {
 			result, err := ApplyResult(ctx, a)

@@ -86,3 +86,27 @@ func TestArchiveRaceWithRaiseAndReopen(t *testing.T) {
 		t.Fatal(left, err)
 	}
 }
+
+func TestDeleteRepoRaceWithRaise(t *testing.T) {
+	db := openTemp(t)
+	lifeOK(t, db.PutRepo(Repo{Name: "api"}))
+	lifeOK(t, db.PutSession(Session{ID: "api", Scope: ScopeRepo, Repo: "api", Agent: "claude"}))
+	raised := make(chan error, 1)
+	go func() {
+		_, _, err := db.RaiseItem("api", "api", items.GlobalInbox(), items.Raise{Kind: items.KindDecisionNeeded, Title: "late"}, 1)
+		raised <- err
+	}()
+	removeErr := db.DeleteRepo("api")
+	raiseErr := <-raised
+	var blocked *OpenItemsError
+	if !(removeErr == nil && errors.Is(raiseErr, errInactiveOwner) || errors.As(removeErr, &blocked) && raiseErr == nil) {
+		t.Fatalf("remove=%v raise=%v", removeErr, raiseErr)
+	}
+	_, home, err := db.GetSession("api")
+	lifeOK(t, err)
+	_, repo, err := db.Repo("api")
+	lifeOK(t, err)
+	if home != repo || home != (raiseErr == nil) {
+		t.Fatal(home, repo, raiseErr)
+	}
+}

@@ -2,6 +2,7 @@ package wsops
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +10,9 @@ import (
 
 	"amux/internal/agent"
 	"amux/internal/console"
+	"amux/internal/core"
 	"amux/internal/hostprep"
+	"amux/internal/items"
 	"amux/internal/overseer"
 	"amux/internal/store"
 )
@@ -384,5 +387,97 @@ func TestDeleteWorkgroupKeepsMovedAgentDir(t *testing.T) {
 	}
 	if _, ok, _ := ResolveSession("api"); ok {
 		t.Fatal("repo home resolved after its repo was untracked")
+	}
+}
+
+func TestRemoveRepoRetiresHomeAtomically(t *testing.T) {
+	isolateStore(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := store.Open()
+	must(err)
+	defer db.Close()
+	repo := store.Repo{Name: "api", GitDir: filepath.Join(t.TempDir(), "api.git")}
+	must(os.Mkdir(repo.GitDir, 0700))
+	must(db.PutRepo(repo))
+	home, err := EnsureRepoHome(repo.Name)
+	must(err)
+	files := []string{filepath.Join(home.Dir, "keep"), filepath.Join(repo.GitDir, "keep")}
+	for _, file := range files {
+		must(os.WriteFile(file, []byte("intact"), 0600))
+	}
+	stops := 0
+	remove := func() error {
+		_, err := Dispatch(context.Background(), core.Action{Action: core.ActionRmRepo, ID: repo.Name}, func(id string) {
+			stops++
+			if id != home.ID {
+				t.Fatal(id)
+			}
+		})
+		return err
+	}
+	refused := func(want string) {
+		t.Helper()
+		err := remove()
+		if err == nil || !strings.Contains(err.Error(), want) || stops != 0 {
+			t.Fatalf("want %q, err=%v stops=%d", want, err, stops)
+		}
+		if _, ok, err := db.GetSession(home.ID); err != nil || !ok {
+			t.Fatal("lost home", err)
+		}
+		if _, ok, err := db.Repo(repo.Name); err != nil || !ok {
+			t.Fatal("lost repo", err)
+		}
+		for _, file := range files {
+			b, err := os.ReadFile(file)
+			if err != nil || string(b) != "intact" {
+				t.Fatal(file, err)
+			}
+		}
+	}
+	it, _, err := db.RaiseItem(home.ID, home.ID, items.GlobalInbox(), items.Raise{Kind: items.KindFYI, Title: "pending"}, 1)
+	must(err)
+	refused(it.ID)
+	_, err = db.UpdateItem(it.ID, func(i *items.Item) error { i.State = items.StateAcknowledged; return nil })
+	must(err)
+	refused(it.ID)
+	if err := RemoveRepo(repo.Name); err == nil || !strings.Contains(err.Error(), it.ID) {
+		t.Fatal(err)
+	}
+	must(db.DisposeItem(it.ID, home.ID, 0, store.ItemDisposition{Withdraw: true}))
+	raw, err := sql.Open("sqlite", core.DBPath())
+	must(err)
+	defer raw.Close()
+	for _, table := range []string{"sessions", "repos"} {
+		_, err = raw.Exec("CREATE TRIGGER reject BEFORE DELETE ON " + table + " BEGIN SELECT RAISE(ABORT,'injected'); END")
+		must(err)
+		refused("injected")
+		_, err = raw.Exec("DROP TRIGGER reject")
+		must(err)
+	}
+	// Failure staging the second directory must restore the first.
+	broken := repo
+	broken.GitDir = filepath.Join(files[1], "invalid")
+	must(db.PutRepo(broken))
+	refused("invalid")
+	must(db.PutRepo(repo))
+	must(remove())
+	if stops != 1 {
+		t.Fatal(stops)
+	}
+	if _, ok, err := db.GetSession(home.ID); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+	if _, ok, err := db.Repo(repo.Name); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+	for _, dir := range []string{repo.GitDir, home.Dir} {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatal(dir, err)
+		}
 	}
 }

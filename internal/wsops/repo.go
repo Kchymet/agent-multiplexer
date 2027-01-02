@@ -3,6 +3,8 @@ package wsops
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"net/url"
@@ -10,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"amux/internal/agent"
+	"amux/internal/cfghome"
 	"amux/internal/core"
 	"amux/internal/envcompat"
 	"amux/internal/git"
@@ -75,30 +79,77 @@ func AddRepoSource(ctx context.Context, source string) (store.Repo, error) {
 // metadata is private, but its assignment still depends on this tracked source. It's the daemon-side core of the
 // CLI's `repo rm`, so the CLI never opens the store to untrack a repo.
 func RemoveRepo(name string) error {
+	return removeRepo(name, nil)
+}
+
+func removeRepo(name string, stopEngine func(string)) error {
 	db, err := store.Open()
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	r, ok, err := db.Repo(name)
-	if err != nil {
-		return err
+	// Quarantine on the same filesystem. Never recursively delete a path
+	// that a newly tracked repo could have reclaimed after commit.
+	type move struct{ from, dir string }
+	var staged []move
+	stage := func(path string) error {
+		if path == "" {
+			return nil
+		}
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		dir, err := os.MkdirTemp(filepath.Dir(path), ".amux-untrack-*")
+		if err != nil {
+			return err
+		}
+		if err := os.Rename(path, filepath.Join(dir, "data")); err != nil {
+			return errors.Join(err, os.Remove(dir))
+		}
+		staged = append(staged, move{path, dir})
+		return nil
 	}
-	if !ok {
+	var home store.Session
+	err = db.DeleteRepoWithHome(name, func(r store.Repo, s store.Session) error {
+		home = s
+		if s.ID != "" && s.Dir != store.RootDir(s.ID) {
+			return fmt.Errorf("unsupported repo home directory %q", s.Dir)
+		}
+		if err := stage(s.Dir); err != nil {
+			return err
+		}
+		return stage(r.GitDir)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("no such repo %q\n  %s", name, trackedRepos(db))
 	}
-	if users, err := repoUsers(db, name); err != nil {
+	if err != nil {
+		for i := len(staged) - 1; i >= 0; i-- {
+			m := staged[i]
+			if undo := os.Rename(filepath.Join(m.dir, "data"), m.from); undo != nil {
+				err = errors.Join(err, undo)
+			} else {
+				err = errors.Join(err, os.Remove(m.dir))
+			}
+		}
 		return err
-	} else if len(users) > 0 {
-		return fmt.Errorf("repo %q is in use by: %s\n  delete those first (amux rm <id>)",
-			name, strings.Join(users, ", "))
 	}
-	if err := db.CheckProjectRepo(name); err != nil {
-		return err
+	if home.ID != "" {
+		if stopEngine != nil {
+			stopEngine(home.ID)
+		}
+		if spec, ok := agent.HarnessFor(home.Agent).Config(home); ok {
+			cfghome.Forget(spec)
+		}
 	}
-	removeRepoHome(db, name)
-	_ = os.RemoveAll(r.GitDir)
-	return db.DeleteRepo(name)
+	for _, m := range staged {
+		if cleanup := os.RemoveAll(m.dir); cleanup != nil {
+			err = errors.Join(err, fmt.Errorf("repo untracked, clean up %s: %w", m.dir, cleanup))
+		}
+	}
+	return err
 }
 
 // trackedRepos renders the tracked-repo names for a "no such repo" error, so a
@@ -119,27 +170,6 @@ func trackedRepos(db *store.DB) string {
 		names = append(names, r.Name)
 	}
 	return "tracked repos: " + strings.Join(names, ", ")
-}
-
-// repoUsers returns the ids of agents (sub-sessions) whose worktrees include repo.
-func repoUsers(db *store.DB, repo string) ([]string, error) {
-	sessions, err := db.AllSessions()
-	if err != nil {
-		return nil, err
-	}
-	var users []string
-	for _, s := range sessions {
-		if s.IsRoot() {
-			continue
-		}
-		for _, r := range store.SplitRepos(s.Repo) {
-			if r == repo {
-				users = append(users, s.ID)
-				break
-			}
-		}
-	}
-	return users, nil
 }
 
 // looksLikeGHRepo reports whether s is a bare "owner/name" GitHub slug (cloned

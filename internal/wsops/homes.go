@@ -2,7 +2,6 @@ package wsops
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 
@@ -149,31 +148,6 @@ func EnsureRepoHome(repo string) (store.Session, error) {
 		return store.Session{}, fmt.Errorf("unknown repo %q\n  %s", repo, trackedRepos(db))
 	}
 	return ensureRepoHome(db, repo)
-}
-
-// removeRepoHome deletes a repo's home session — its engine is stopped by the
-// daemon first (rm-repo stops the engine) — and its sandbox. The home never
-// holds a member's sandbox (an agent can't be added to or moved into a repo home),
-// so the whole dir goes; a child row would be a bug, and is left alone with its
-// files rather than deleted along with them.
-func removeRepoHome(db *store.DB, repo string) {
-	id := store.RepoHomeID(repo)
-	s, ok, _ := db.GetSession(id)
-	if !ok || s.Role() != store.RoleRepo {
-		return
-	}
-	if kids, _ := db.Children(id); len(kids) > 0 {
-		log.Printf("amux: repo %s's home has %d child sessions; leaving its dir on disk", repo, len(kids))
-		_ = db.DeleteSession(id)
-		return
-	}
-	if spec, ok := agent.HarnessFor(s.Agent).Config(s); ok {
-		cfghome.Forget(spec)
-	}
-	if s.Dir != "" {
-		_ = os.RemoveAll(s.Dir)
-	}
-	_ = db.DeleteSession(id)
 }
 
 // removeContainerFiles removes only the coordinator's dedicated own directory.

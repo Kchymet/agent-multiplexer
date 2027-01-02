@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -583,21 +584,72 @@ func (d *DB) Repo(name string) (Repo, bool, error) {
 }
 
 func (d *DB) DeleteRepo(name string) error {
-	if err := d.CheckProjectRepo(name); err != nil {
-		return err
-	}
-	tx, err := d.sql.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM coordinator_repo_grants WHERE repo=?`, name); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM repos WHERE name=?`, name); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return d.DeleteRepoWithHome(name, nil)
+}
+
+// DeleteRepoWithHome serializes untracking with raises, session assignment and
+// grant changes. Stage may only move files reversibly. The caller must undo
+// those moves on any error, including a failed commit.
+func (d *DB) DeleteRepoWithHome(name string, stage func(Repo, Session) error) error {
+	return d.writeTx(func(q querier) error {
+		var r Repo
+		if err := q.QueryRow(`SELECT name,source,git_dir FROM repos WHERE name=?`, name).Scan(&r.Name, &r.Source, &r.GitDir); err != nil {
+			return err
+		}
+		if err := checkProjectRepo(q, name); err != nil {
+			return err
+		}
+		id := RepoHomeID(name)
+		home, ok, err := getSession(q, id)
+		if err != nil {
+			return err
+		}
+		if ok && home.Role() != RoleRepo {
+			return fmt.Errorf("repo home %q belongs to another session", id)
+		}
+		if err := (ItemDisposition{}).apply(q, id); err != nil {
+			return err
+		}
+		rows, err := q.Query(`SELECT id,root_id,repo FROM sessions WHERE root_id<>'' ORDER BY created`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var users []string
+		for rows.Next() {
+			var member, parent, repos string
+			if err := rows.Scan(&member, &parent, &repos); err != nil {
+				return err
+			}
+			if parent == id {
+				return fmt.Errorf("repo home %q still has child %q", id, member)
+			}
+			if slices.Contains(SplitRepos(repos), name) {
+				users = append(users, member)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(users) > 0 {
+			return fmt.Errorf("repo %q is in use by: %s\n  delete those first (amux rm <id>)", name, strings.Join(users, ", "))
+		}
+		if ok {
+			if err := deleteRow(q, id); err != nil {
+				return err
+			}
+		}
+		if _, err := q.Exec(`DELETE FROM coordinator_repo_grants WHERE repo=?`, name); err != nil {
+			return err
+		}
+		if _, err := q.Exec(`DELETE FROM repos WHERE name=?`, name); err != nil {
+			return err
+		}
+		if stage != nil {
+			return stage(r, home)
+		}
+		return nil
+	})
 }
 
 // ---- sessions ------------------------------------------------------------
