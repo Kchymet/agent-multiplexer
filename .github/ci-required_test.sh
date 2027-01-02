@@ -42,6 +42,8 @@ expect "code change: build-test failed"       fail "$(needs success true failure
 expect "code change: namespace cancelled"     fail "$(needs success true success cancelled success)"
 expect "code change: seatbelt skipped"        fail "$(needs success true success success skipped)"
 expect "code change: everything skipped"      fail "$(needs success true skipped skipped skipped)"
+expect "all heavy jobs cancelled"             fail "$(needs success true cancelled cancelled cancelled)"
+expect "all needs cancelled"                  fail "$(needs cancelled - cancelled cancelled cancelled)"
 expect "unknown job result"                   fail "$(needs success true success success neutral)"
 
 # Failures on a docs-only change: a skip is the only allowance.
@@ -65,6 +67,19 @@ expect "not JSON"                             fail 'not json'
 expect "empty input"                          fail ''
 
 # --- Workflow shape -------------------------------------------------------
+
+# GSR-058: even a PR+SHA group can evict a pending duplicate run with
+# cancel-in-progress disabled. Check the workflow and every job, and require
+# extending this check to any reusable workflow before introducing one.
+ruby --disable-gems -ryaml - "$workflow" <<'RUBY'
+ci = YAML.safe_load(File.read(ARGV.fetch(0)))
+abort "FAIL workflow concurrency can cancel duplicate PR runs" if ci.key?("concurrency")
+ci.fetch("jobs").each do |id, job|
+  abort "FAIL job #{id} has concurrency" if job.key?("concurrency")
+  abort "FAIL check called workflow for concurrency in #{id}" if job.key?("uses")
+end
+RUBY
+ok "duplicate PR runs have no shared concurrency group"
 
 # Job ids: two-space-indented keys under the top-level `jobs:`.
 job_ids=$(awk '/^jobs:/{j=1; next} /^[^ #]/{j=0} j && /^  [A-Za-z0-9_-]+:[[:space:]]*$/{sub(/^  /,""); sub(/:.*/,""); print}' "$workflow")
