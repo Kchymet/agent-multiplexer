@@ -74,8 +74,9 @@ puts it back.`,
 			configSpec(),
 			daemonSpec(),
 			{
-				Name: "metrics", Group: groupManage, Args: "[--agent ID | --workgroup ID | --dora [--follow-up-days N]] [--json]", Summary: "local project metrics for this host store (partial observations)", run: cmdMetrics,
-				Detail: `Show retained local observations for this store. Use --json for versioned output.
+				Name: "metrics", Group: groupManage, Args: "[--all | --agent ID | --workgroup ID | --dora [--follow-up-days N]] [--json]", Summary: "local project metrics for this host store (partial observations)", run: cmdMetrics,
+				Detail: `Show totals and the top 12 workgroups by observed PRs. Use --all for all rows,
+--agent or --workgroup for detail and --json for full versioned output.
 Use --dora for owner and service delivery. The rolling failure window defaults to 7 days.
 --follow-up-days overrides service and owner windows for this report only.
 Only the local host can read metrics. Missing evidence is shown as ? or null.`,
