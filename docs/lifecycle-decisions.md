@@ -53,3 +53,9 @@ Never rewrite or remove an entry. Append clarifications, supersessions and rever
 - **What and when** — On 2026-12-31 the maintainer required the future Harness UX plan to cover all session and workgroup types and every artifact operation on the dashboard, CLI, web and Android.
 - **Why and alternatives** — Keep capabilities consistent across surfaces. Plan UX independently in Harness docs so this default-off backend can ship without waiting for client work.
 - **Attribution and approvers** — Maintainer direction relayed by coordinator d1a693. No separate inbox ID, verified individual identity or additional approver recorded. [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367).
+
+### LC-008
+
+- **What and when** — On 2027-01-01 the maintainer required a [live inbox owner](inbox-ownership.md) through archive, removal and recreation. Block by default. Allow explicit handoff or reasoned withdrawal.
+- **Why and alternatives** — Silent carry-over left unanswered decisions accruing maintainer wait. Automatic FYI closure could discard continuing work. Include acknowledged items and FYIs in the same check.
+- **Attribution and approvers** — Maintainer request via workgroup 085379 and clarification on `it-56fa28b6`. Implementation review pending. No cleanup or rollout authorized.
