@@ -52,7 +52,7 @@ type Config struct {
 	// (default {"amux"}).
 	SelfNames []string
 	// Owners, when set, reports every stored session's directory and owner.
-	// The sampler calls it at most every ownersTTL, on its own goroutine, and
+	// The background sampler refreshes it every ownersTTL and on macOS cwd timeouts. It
 	// attributes a process under one of those directories to its stored owner
 	// before falling back to parsing the sandbox path.
 	Owners func() []Owner

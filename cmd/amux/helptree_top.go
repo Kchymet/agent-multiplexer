@@ -165,7 +165,8 @@ target it moves into a new workgroup of its own limited to its repos.`,
 				Summary: "per-session CPU/memory, top processes and amux's own overhead",
 				Detail: `Read the cached host sample on Linux or macOS. CPU is percent of one core
 since the previous sample. The first sample establishes a baseline.
-macOS uses ps and best-effort working directories. RSS includes shared pages.
+macOS uses ps and best-effort working directories. On a directory timeout it
+can reuse verified ownership for less than 10 seconds. RSS includes shared pages.
 Thread counts and proportional memory are unavailable on macOS.`,
 				Flags: []flagSpec{
 					{Name: "json", Usage: "print the raw resource snapshot as JSON"},

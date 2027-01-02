@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,6 +39,9 @@ func darwinOutput(path string, args ...string) ([]byte, error) {
 		return nil, errors.New("incomplete process listing")
 	}
 	if err = cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, err
 	}
 	return b, nil
@@ -47,7 +51,28 @@ func (s *Sampler) sample() (Snapshot, error) {
 	if s.cfg.Root != "" { // explicit procfs fixture
 		return s.sampleProcfs()
 	}
-	b, err := darwinOutput("/bin/ps", "-axww", "-o", "pid=,ppid=,rss=,time=,lstart=,command=")
+	return s.sampleDarwin(darwinOutput)
+}
+
+// ps only resolves lstart to a second. Require the same kernel start
+// timestamp on both sides of collection before caching or reusing a claim.
+func darwinStarts() map[int]uint64 {
+	rows, err := unix.SysctlKinfoProcSlice("kern.proc.uid", os.Getuid())
+	if err != nil {
+		return nil
+	}
+	starts := make(map[int]uint64, len(rows))
+	for _, row := range rows {
+		if start := row.Proc.P_starttime.Nano(); start > 0 {
+			starts[int(row.Proc.P_pid)] = uint64(start)
+		}
+	}
+	return starts
+}
+
+func (s *Sampler) sampleDarwin(run func(string, ...string) ([]byte, error)) (Snapshot, error) {
+	starts := darwinStarts()
+	b, err := run("/bin/ps", "-axww", "-o", "pid=,ppid=,rss=,time=,lstart=,command=")
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("macOS ps: %w", err)
 	}
@@ -57,8 +82,17 @@ func (s *Sampler) sample() (Snapshot, error) {
 	}
 	// One best-effort pass for this user's working directories. Processes
 	// outside that set can still match by argument or inherit a parent.
-	dirs, _ := darwinOutput("/usr/sbin/lsof", "-nP", "-a", "-u", strconv.Itoa(os.Getuid()), "-d", "cwd", "-F0pn")
-	return s.darwinSnapshot(b, darwinDirs(dirs), now)
+	dirs, dirErr := run("/usr/sbin/lsof", "-nP", "-a", "-u", strconv.Itoa(os.Getuid()), "-d", "cwd", "-F0pn")
+	after := darwinStarts()
+	for pid, start := range starts {
+		if after[pid] != start {
+			delete(starts, pid)
+		}
+	}
+	if dirErr != nil {
+		dirs = nil
+	}
+	return s.darwinSnapshot(b, darwinDirs(dirs), starts, errors.Is(dirErr, context.DeadlineExceeded), now)
 }
 
 func darwinDirs(b []byte) map[int]string {
@@ -84,8 +118,17 @@ func darwinDirs(b []byte) map[int]string {
 // BSD ps reports cumulative minutes:seconds.hundredths and RSS in KiB.
 // Retain only the basename for display. Flattened arguments cannot be
 // reliably reconstructed or redacted, so use them solely for attribution.
-func (s *Sampler) darwinSnapshot(b []byte, dirs map[int]string, now time.Time) (Snapshot, error) {
-	s.refreshOwners(now)
+func (s *Sampler) darwinSnapshot(b []byte, dirs map[int]string, starts map[int]uint64, timedOut bool, now time.Time) (Snapshot, error) {
+	// On timeout recheck the stored owners before considering any fallback.
+	// A changed binding invalidates old claims, even for a reused directory.
+	if s.cfg.Owners != nil && (timedOut || s.ownersAt.IsZero() || now.Sub(s.ownersAt) >= ownersTTL) {
+		next := s.attr.withOwners(s.cfg.Owners())
+		if !maps.Equal(next.owners, s.attr.owners) {
+			s.meta = nil
+		}
+		s.attr, s.ownersAt = next, now
+	}
+	nextMeta := make(map[procKey]*procMeta)
 	window := 0.0
 	if !s.prevAt.IsZero() {
 		window = now.Sub(s.prevAt).Seconds()
@@ -116,6 +159,20 @@ func (s *Sampler) darwinSnapshot(b []byte, dirs map[int]string, now time.Time) (
 		}, comm)
 		p := &live{key: key, st: procStat{pid: pid, ppid: ppid, comm: comm, rssPages: rss}, meta: &procMeta{}}
 		p.claim = s.attr.direct(comm, dirs[pid], f[9:])
+		// Never retain cwd or argv. A successful scan (even a missing PID)
+		// replaces the cache. Timeouts never advance the original timestamp.
+		if birth := starts[pid]; birth != 0 {
+			identity := procKey{pid: pid, start: birth}
+			if timedOut {
+				old := s.meta[identity]
+				if old != nil && old.comm == comm && now.Sub(old.readAt) >= 0 && now.Sub(old.readAt) < ownersTTL && p.claim.kind == claimNone {
+					p.claim = old.claim
+					nextMeta[identity] = old
+				}
+			} else if owner, ok := s.attr.ownerOf(dirs[pid]); ok && owner == p.claim {
+				nextMeta[identity] = &procMeta{comm: comm, claim: owner, readAt: now}
+			}
+		}
 		if prev, ok := s.prevTicks[key]; ok && ticks[key] >= prev && window > 0 {
 			p.cpu = time.Duration(ticks[key]-prev).Seconds() / window * 100
 		}
@@ -125,6 +182,7 @@ func (s *Sampler) darwinSnapshot(b []byte, dirs map[int]string, now time.Time) (
 		return Snapshot{}, errors.New("macOS ps returned no usable processes")
 	}
 	snap := s.aggregate(procs, now, window)
+	s.meta = nextMeta
 	s.prevTicks = ticks
 	s.prevAt = now
 	return snap, nil

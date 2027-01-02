@@ -613,6 +613,17 @@ amux do new-workgroup -f name=infra -f repos=infra -f prompt="upgrade CI"
 amux do add-repo -f source=OWNER/REPO
 ```
 
+### Resource sampling on macOS
+
+The host daemon samples CPU and RSS with `ps` and reads working directories
+with `lsof`. If that lookup times out, a stored session attribution can survive
+for less than ten seconds from the last successful observation. Reuse requires
+matching kernel process start time, executable name and unchanged owner bindings.
+A successful lookup replaces prior evidence. A missing or changed process,
+changed ownership or unavailable identity prevents reuse. The fallback retains
+neither paths nor command arguments. Processes without direct evidence can
+still inherit their parent’s attribution.
+
 ## Platform support
 
 Targets: **native macOS and Linux/WSL2**, on arm64 and amd64. Native Windows is
