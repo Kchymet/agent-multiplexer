@@ -2,6 +2,10 @@
 
 ## Curated view
 
+[LC-012](#lc-012) records three deferred questions about decision evidence and remote authority.
+
+[LC-010](#lc-010) approves required stored types and corrects [LC-009](#lc-009). Carry forward existing enrollments by incarnation. Only confirmed absence becomes ad hoc. Keep peer version mismatch and 30 complete UTC days for service DORA. [LC-008](#lc-008) is historical.
+
 [LC-007](#lc-007) requires future UX coverage for every type and artifact operation on dashboard, CLI, web and Android.
 
 [LC-006](#lc-006) approves four groups. Pilot Gwyn first as a single flow-aligned owner. Infra/GCP and Pipelines/Manifest are platforms. Marketing accepts self-service contributions by PR.
@@ -53,3 +57,31 @@ Never rewrite or remove an entry. Append clarifications, supersessions and rever
 - **What and when** — On 2026-12-31 the maintainer required the future Harness UX plan to cover all session and workgroup types and every artifact operation on the dashboard, CLI, web and Android.
 - **Why and alternatives** — Keep capabilities consistent across surfaces. Plan UX independently in Harness docs so this default-off backend can ship without waiting for client work.
 - **Attribution and approvers** — Maintainer direction relayed by coordinator d1a693. No separate inbox ID, verified individual identity or additional approver recorded. [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367).
+
+### LC-008
+
+- **What and when** — On 2027-01-01 the phase 1 request extended [LC-007](#lc-007) to the default [workgroup list](workgroup-list.md) on CLI, dashboard, web and Android. Group by coordinator enrollment with archived work collapsed. Keep enrollment optional and existing access intact.
+- **Why and alternatives** — A flat list hides service accountability, handoff and review workload. A separate opt-in view adds a discovery step. Restricted items `it-331348a5` (label unavailable rows alongside ad hoc work or add an Unknown section) and `it-6464f004` (30 complete UTC days or service-specific DORA windows) remain open. The proposal favors five sections and comparable windows.
+- **Attribution and approvers** — Task direction via workgroup bc9ac6, proposal by agent e491d9. See [Harness #309 discussion](https://github.com/Kchymet/harness/pull/309) and the [phase 1 PR search](https://github.com/Kchymet/agent-multiplexer/pulls?q=is%3Apr+head%3Aamux%2Fmacstrosity%2Fbc9ac6-e491d9). No individual approver verified. No implementation or rollout authorized.
+
+### LC-009
+
+> **Historical.** [LC-010](#lc-010) supersedes the blanket reset and pending approval below. Preserve existing enrollments per maintainer decision `d-w6aydslook`.
+
+- **What and when** — On 2027-01-01 the maintainer answered `it-331348a5` and `it-6464f004`, superseding [LC-008](#lc-008) and its [original draft](https://github.com/Kchymet/agent-multiplexer/blob/bddda1d4a8fa1ec6b4d43a40acaf19fcd3ebcdc9/docs/workgroup-list.md). The [revised proposal](workgroup-list.md) requires every session and workgroup to store a type and every peer to report it. Creation without a type defaults to `ad-hoc`. Migrate all existing rows to `ad-hoc` once. Enrollment changes type. Owners show the last 30 complete UTC days with explicit coverage and unknown for missing observations. Keep service-specific periods in detail.
+- **Why and alternatives** — A missing type signals peer version mismatch. Both the draft fallback and an Unknown section would disguise incompatibility. A common DORA window allows comparison across services.
+- **Attribution and approval** — Maintainer answers recorded in the restricted amux items above, relayed by coordinator bc9ac6. See [PR #379 and discussion](https://github.com/Kchymet/agent-multiplexer/pull/379). Separate model approval `it-e4f981d5` covers storage, migration and JSON/wire changes. No implementation, permission change or rollout authorized.
+
+### LC-010
+
+- **What and when** — On 2027-01-01 the maintainer approved the [required type model](workgroup-list.md#approved-model) under `it-e4f981d5`, superseding the blanket reset and pending approval in [LC-009](#lc-009). Migrate active and archived rows atomically once by incarnation. Preserve each enrollment kind. Only confirmed absence becomes `ad-hoc`. Abort on ambiguity.
+- **Why and alternatives** — Resetting every row would erase real roles, including reviewer `b2d2c0`. Short IDs can be reused. Keep lifecycle evidence and authorization intact. No additional model approval is required.
+- **Attribution and delivery** — Maintainer correction relayed by coordinator bc9ac6 for [PR #379](https://github.com/Kchymet/agent-multiplexer/pull/379). Deliver CLI/TUI, then web, then Android, one ready stack at a time. The coordinator arranges independent pre-merge review by `b2d2c0` for each stack. Maintainer merges.
+
+### LC-011
+
+- **2027-01-01 · clarification of [LC-010](#lc-010).** Maintainer decision `d-w6aydslook` on `it-e4f981d5` preserves active and archived enrollments. Following independent review by `b2d2c0` (`it-6083c969`), [PR #379](https://github.com/Kchymet/agent-multiplexer/pull/379) specifies host-only non-default creation and one-way enrollment. Retyping would bypass immutable lifecycle obligations. Require mutual version negotiation to prevent silent type loss. No new permissions or approval gate.
+
+### LC-012
+
+- **2027-01-01 · transfer only.** The maintainer transferred `it-2f5dfa98`, `it-1b773d34` and `it-dbe79b07` from archived `d1a693` via coordinator `bc9ac6`. [PR #379](https://github.com/Kchymet/agent-multiplexer/pull/379) separates [provisional recommendations](lifecycle-follow-ups.md) from existing consent, access and retention rules. Reassess after the type model lands so metadata visibility cannot imply evidence access. No new decisions, grants or retention changes.
