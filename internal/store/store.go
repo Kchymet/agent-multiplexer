@@ -681,7 +681,7 @@ func (d *DB) archiveWithPolicy(id string, archived bool, archivedAt int64, overr
 			return err
 		}
 		now := Now()
-		if err := p.apply(q, id, true, false); err != nil {
+		if err := p.apply(q, id); err != nil {
 			return err
 		}
 		return carryOverItems(q, id, "recipient archived", now)
@@ -811,7 +811,7 @@ func (d *DB) DeleteSession(id string) error {
 // DeleteWithItems retires the group and removed members in one commit.
 func (d *DB) DeleteWithItems(id string, members []string, p ItemDisposition) error {
 	return d.writeTx(func(tx querier) error {
-		if err := p.apply(tx, id, true, false); err != nil {
+		if err := p.apply(tx, id); err != nil {
 			return err
 		}
 		for _, member := range members {

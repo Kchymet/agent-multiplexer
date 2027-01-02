@@ -59,7 +59,12 @@ func (p ItemDisposition) validate(q querier, id string) error {
 
 // Include both current members and items still attributed to the retiring
 // workgroup after a member moved. Recreation replaces only one runtime.
-func (p ItemDisposition) apply(q querier, id string, tree, preview bool) error {
+func (p ItemDisposition) apply(q querier, id string) error {
+	now := Now()
+	return p.visit(q, id, true, func(it items.Item) error { return p.move(q, it, now) })
+}
+
+func (p ItemDisposition) visit(q querier, id string, tree bool, fn func(items.Item) error) error {
 	if id == "" {
 		return errors.New("missing item owner")
 	}
@@ -89,7 +94,6 @@ func (p ItemDisposition) apply(q querier, id string, tree, preview bool) error {
 		return err
 	}
 	var blockers []string
-	now := Now()
 	for _, key := range ids {
 		it, ok, err := scanItem(q.QueryRow("SELECT doc FROM items WHERE id=?", key))
 		if err != nil {
@@ -103,8 +107,8 @@ func (p ItemDisposition) apply(q querier, id string, tree, preview bool) error {
 		}
 		if !p.Withdraw && p.Handoff == "" {
 			blockers = append(blockers, fmt.Sprintf("%s [%s, %s] %q", it.ID, it.Source, it.Kind, it.Title))
-		} else if !preview {
-			if err := p.move(q, it, now); err != nil {
+		} else if fn != nil {
+			if err := fn(it); err != nil {
 				return err
 			}
 		}
@@ -147,12 +151,53 @@ func (p ItemDisposition) move(q querier, it items.Item, now int64) error {
 }
 
 // CheckItems runs before destructive work. The write path repeats the check.
-func (d *DB) CheckItems(id string, tree bool, p ItemDisposition) error {
-	return d.writeTx(func(q querier) error { return p.apply(q, id, tree, true) })
+func (d *DB) CheckItems(id string, p ItemDisposition) error {
+	return d.writeTx(func(q querier) error { return p.visit(q, id, true, nil) })
 }
 
-func (d *DB) DisposeItems(id string, tree bool, p ItemDisposition) error {
-	return d.writeTx(func(q querier) error { return p.apply(q, id, tree, false) })
+// PrepareRecreation captures only the active generations the host authorized.
+// Admission holds raises and incoming transfers, but a recipient may reopen
+// an item or a delivery failure may create one during launch. Both belong to
+// the replacement. Never hold a database transaction across runtime I/O.
+func (d *DB) PrepareRecreation(id string, p ItemDisposition) (func() error, error) {
+	type generation struct {
+		key              string
+		revision, raised int
+	}
+	var batch []generation
+	err := d.writeTx(func(q querier) error {
+		return p.visit(q, id, false, func(it items.Item) error {
+			batch = append(batch, generation{it.ID, it.Revision, it.Raised})
+			return nil
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		return d.writeTx(func(q querier) error {
+			if err := p.validate(q, id); err != nil {
+				return err
+			}
+			now := Now()
+			for _, g := range batch {
+				it, found, err := scanItem(q.QueryRow("SELECT doc FROM items WHERE id=?", g.key))
+				if err != nil {
+					return err
+				}
+				if !found || !it.Active() || it.Source != id || it.Revision != g.revision || it.Raised != g.raised {
+					continue
+				}
+				if err := p.move(q, it, now); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}, nil
 }
 
 // DisposeItem supports mixed dispositions and legacy orphan cleanup.

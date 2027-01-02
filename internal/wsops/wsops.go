@@ -911,7 +911,7 @@ func deleteWithItems(ctx context.Context, id string, p store.ItemDisposition) er
 		if err != nil {
 			return err
 		}
-		if err := db.CheckItems(id, true, p); err != nil {
+		if err := db.CheckItems(id, p); err != nil {
 			return err
 		}
 		var removed []string
@@ -929,7 +929,7 @@ func deleteWithItems(ctx context.Context, id string, p store.ItemDisposition) er
 		}
 		return db.DeleteWithItems(id, removed, p)
 	}
-	if err := db.CheckItems(id, true, p); err != nil {
+	if err := db.CheckItems(id, p); err != nil {
 		return err
 	}
 	if err := removeAgent(ctx, db, s); err != nil {
@@ -1037,7 +1037,7 @@ func Dispatch(ctx context.Context, a core.Action, stopEngine func(id string)) (s
 		if v.Kind == store.Project && !v.Retired {
 			return "", fmt.Errorf("archive project before deleting it")
 		}
-		if err := db.CheckItems(a.ID, true, Disposition(a.Fields)); err != nil {
+		if err := db.CheckItems(a.ID, Disposition(a.Fields)); err != nil {
 			return "", err
 		}
 	}

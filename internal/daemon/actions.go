@@ -272,23 +272,23 @@ func (d *Daemon) handleAction(ctx context.Context, a core.Action) core.Result {
 			(a.Action == core.ActionRestart && len(a.Fields) != 0) || a.PaneID != "" || a.Tab != 0 || a.Cols != 0 || a.Rows != 0 || len(a.Data) != 0 {
 			return fail("session restart/recreation accepts exactly one session id")
 		}
-		var db *store.DB
+		var finishRecreation func() error
 		if a.Action == actionSessionRecreate {
-			var err error
-			db, err = store.Open()
+			db, err := store.Open()
 			if err != nil {
 				return failErr(err)
 			}
 			defer db.Close()
-			if err := db.CheckItems(a.ID, false, wsops.Disposition(a.Fields)); err != nil {
+			finishRecreation, err = db.PrepareRecreation(a.ID, wsops.Disposition(a.Fields))
+			if err != nil {
 				return failErr(err)
 			}
 		}
 		if err := d.replaceSession(ctx, a.ID, a.Action == actionSessionRecreate); err != nil {
 			return fail("%v", err)
 		}
-		if db != nil {
-			if err := db.DisposeItems(a.ID, false, wsops.Disposition(a.Fields)); err != nil {
+		if finishRecreation != nil {
+			if err := finishRecreation(); err != nil {
 				return fail("runtime recreated but inbox disposition failed: %v", err)
 			}
 		}
