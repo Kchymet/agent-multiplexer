@@ -104,6 +104,7 @@ const (
 	// EventCarriedOver: the recipient was archived or deleted with the item
 	// still active, so the item moved to the global inbox.
 	EventCarriedOver = "carried_over"
+	EventHandoff     = "handoff"
 )
 
 // Event is one entry of an item's history: who moved it, between which
@@ -137,10 +138,10 @@ type Item struct {
 	// Suggest is the action the source suggests to the recipient.
 	Suggest string `json:"suggested_action,omitempty"`
 	State   string `json:"state"`
-	// Source is the session that raised the item; Workgroup is its
-	// coordinator's id when it was raised ("" outside a workgroup).
-	Source    string `json:"source"`
-	Workgroup string `json:"workgroup,omitempty"`
+	// Source and Workgroup route access and answers to the current owner.
+	OriginalSource string `json:"original_source,omitempty"`
+	Source         string `json:"source"`
+	Workgroup      string `json:"workgroup,omitempty"`
 	// Recipient is whose inbox the item is in now: a coordinator's session id
 	// or the global inbox owner (GlobalInbox).
 	Recipient string `json:"recipient"`

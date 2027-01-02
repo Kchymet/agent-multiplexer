@@ -1,10 +1,10 @@
 amux archive — finish a workgroup (refuses while PRs are open)
 
-usage: amux archive <id> [--force]
+usage: amux archive <id> [--force] [--handoff <id> | --withdraw]
 
 Drops a workgroup (and its agents) or a single agent off the active rail.
 Refuses while an open pull request remains; --force overrides. amux unarchive
-puts it back.
+puts it back. Active items require --handoff to a live workgroup or --withdraw to dismiss them.
 
 flags:
   -f, --force  archive even with an open pull request

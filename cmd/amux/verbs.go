@@ -367,15 +367,40 @@ func addAgentAction(root, task string, f verbFlags) core.Action {
 
 // ---- archive and the rarer per-session verbs ---------------------------------------
 
-func cmdArchive(args []string) error {
-	id, force, err := idAndForce(args)
-	if err != nil {
-		return usageErr("archive")
+func retirementArgs(args []string, allowForce bool) (string, map[string]string, error) {
+	flags := []string{"withdraw"}
+	if allowForce {
+		flags = append(flags, "force")
 	}
-	fields := map[string]string{"archived": "true"}
-	if force {
+	f, err := parseVerbFlags(args, []string{"handoff"}, flags, map[string]string{"f": "force"})
+	if err != nil {
+		return "", nil, err
+	}
+	if len(f.operands) != 1 || f.operands[0] == "" || strings.HasPrefix(f.operands[0], "-") {
+		return "", nil, usagef("expected one id")
+	}
+	fields := map[string]string{}
+	if f.bools["force"] {
 		fields[wsops.FieldForce] = "true"
 	}
+	if f.bools["withdraw"] {
+		fields["withdraw"] = "true"
+	}
+	if v := f.values["handoff"]; len(v) != 0 {
+		if len(v) != 1 || strings.TrimSpace(v[0]) == "" || strings.HasPrefix(v[0], "-") || f.bools["withdraw"] {
+			return "", nil, usagef("choose --handoff <id> or --withdraw")
+		}
+		fields["handoff"] = v[0]
+	}
+	return f.operands[0], fields, nil
+}
+
+func cmdArchive(args []string) error {
+	id, fields, err := retirementArgs(args, true)
+	if err != nil {
+		return err
+	}
+	fields["archived"] = "true"
 	if err := sendAction(core.Action{Action: core.ActionSetArchived, ID: id, Fields: fields}); err != nil {
 		return err
 	}
@@ -402,14 +427,11 @@ func cmdRename(args []string) error {
 }
 
 func cmdRm(args []string) error {
-	id, force, err := idAndForce(args)
+	id, fields, err := retirementArgs(args, true)
 	if err != nil {
-		return usageErr("rm")
+		return err
 	}
-	a := core.Action{Action: core.ActionDelete, ID: id}
-	if force {
-		a.Fields = map[string]string{wsops.FieldForce: "true"}
-	}
+	a := core.Action{Action: core.ActionDelete, ID: id, Fields: fields}
 	if err := sendAction(a); err != nil {
 		return err
 	}
@@ -443,8 +465,9 @@ func cmdMove(args []string) error {
 }
 
 func cmdRecreate(args []string) error {
-	if len(args) != 1 {
-		return usageErr("recreate")
+	id, fields, err := retirementArgs(args, false)
+	if err != nil {
+		return err
 	}
 	if sessionContextRestricted() {
 		return fmt.Errorf("runtime recreation requires authenticated host control")
@@ -454,10 +477,10 @@ func cmdRecreate(args []string) error {
 		return err
 	}
 	defer c.Close()
-	if err := c.RecreateSession(args[0]); err != nil {
+	if err := c.RecreateWithItems(id, fields); err != nil {
 		return err
 	}
-	fmt.Printf("recreated runtime %s with current session access mounts\n", args[0])
+	fmt.Printf("recreated runtime %s with current session access mounts\n", id)
 	return nil
 }
 

@@ -57,6 +57,14 @@ const activeStates = `('` + items.StateOpen + `','` + items.StateAcknowledged + 
 func (d *DB) RaiseItem(source, workgroup, recipient string, r items.Raise, now int64) (it items.Item, created bool, err error) {
 	key := items.DedupeKey(r.Title)
 	err = d.writeTx(func(q querier) error {
+		if err := liveOwner(q, source); err != nil {
+			return err
+		}
+		if workgroup != "" {
+			if err := liveOwner(q, workgroup); err != nil {
+				return err
+			}
+		}
 		existing, found, err := scanItem(q.QueryRow(`SELECT doc FROM items WHERE source=? AND kind=? AND dedupe=? AND state IN `+activeStates+
 			` ORDER BY created DESC LIMIT 1`, source, r.Kind, key))
 		if err != nil {
@@ -129,8 +137,19 @@ func (d *DB) UpdateItem(id string, fn func(*items.Item) error) (items.Item, erro
 		if !found {
 			return ErrItemNotFound
 		}
+		wasActive := it.Active()
 		if err := fn(&it); err != nil {
 			return err
+		}
+		if !wasActive && it.Active() {
+			if err := liveOwner(q, it.Source); err != nil {
+				return err
+			}
+			if it.Workgroup != "" {
+				if err := liveOwner(q, it.Workgroup); err != nil {
+					return err
+				}
+			}
 		}
 		it.ID = id
 		out = it
@@ -305,58 +324,11 @@ func carryOverItems(q querier, id, reason string, now int64) error {
 	return nil
 }
 
-// FYIClosedOnArchive is the history note of an fyi item closed because its
-// workgroup was archived.
-const FYIClosedOnArchive = "auto-closed: workgroup archived"
-
-// closeWorkgroupFYIs marks done every active (open or acknowledged) fyi item
-// raised in workgroup wg (by its coordinator or a member), wherever it now
-// sits: still with the coordinator, escalated or carried to the global inbox.
-// It runs inside the workgroup's archive: an fyi is information, and once the
-// workgroup is done it needs no one's attention. The rows and their history
-// stay (the close is a recorded transition, reopenable like any other); every
-// other kind is left active.
-func closeWorkgroupFYIs(q querier, wg string, now int64) error {
-	if wg == "" {
-		return nil
-	}
-	rows, err := q.Query(`SELECT doc FROM items WHERE workgroup=? AND kind=? AND state IN `+activeStates, wg, items.KindFYI)
-	if err != nil {
-		if missingTable(err) {
-			return nil
-		}
-		return err
-	}
-	var closing []items.Item
-	for rows.Next() {
-		var doc string
-		if err := rows.Scan(&doc); err != nil {
-			rows.Close()
-			return err
-		}
-		var it items.Item
-		if err := json.Unmarshal([]byte(doc), &it); err != nil {
-			rows.Close()
-			return fmt.Errorf("decode item: %w", err)
-		}
-		closing = append(closing, it)
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	for _, it := range closing {
-		it.State = items.StateDone
-		it.Updated, it.Closed = now, now
-		it.Unnotified = false
-		it.AddEvent(items.Event{At: now, Action: items.EventDone, Note: FYIClosedOnArchive})
-		if err := putItem(q, it); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func putItem(q querier, it items.Item) error {
+	dedupe := items.DedupeKey(it.Title)
+	if it.OriginalSource != "" {
+		dedupe = "inherited:" + it.ID
+	} // inherited items never absorb a fresh raise
 	doc, err := json.Marshal(it)
 	if err != nil {
 		return err
@@ -366,10 +338,16 @@ func putItem(q querier, it items.Item) error {
 		ON CONFLICT(id) DO UPDATE SET source=excluded.source, kind=excluded.kind, dedupe=excluded.dedupe,
 		  recipient=excluded.recipient, workgroup=excluded.workgroup, state=excluded.state,
 		  unnotified=excluded.unnotified, created=excluded.created, updated=excluded.updated, doc=excluded.doc`,
-		it.ID, it.Source, it.Kind, items.DedupeKey(it.Title), it.Recipient, it.Workgroup, it.State,
+		it.ID, it.Source, it.Kind, dedupe, it.Recipient, it.Workgroup, it.State,
 		b2i(it.Unnotified), it.Created, it.Updated, string(doc))
 	if err == nil {
-		project(q, it.Source, it.Workgroup, it.Created, itemFacts(it)...)
+		start := it.Created
+		for _, ev := range it.History {
+			if ev.Action == items.EventHandoff {
+				start = ev.At
+			}
+		}
+		project(q, it.Source, it.Workgroup, start, itemFacts(it)...)
 	}
 	return err
 }

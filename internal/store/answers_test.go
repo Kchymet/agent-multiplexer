@@ -18,6 +18,9 @@ func TestAnswerDecisionRollbackAndRetention(t *testing.T) {
 	}
 	defer db.Close()
 	now := time.Now()
+	if err := db.PutSession(Session{ID: "a", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
 	it, _, err := db.RaiseItem("a", "", items.GlobalInbox(), items.Raise{Title: "choose", Kind: items.KindDecisionNeeded}, now.UnixMilli())
 	if err != nil {
 		t.Fatal(err)

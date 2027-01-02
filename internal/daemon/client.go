@@ -400,7 +400,10 @@ func (c *Client) Shutdown() error {
 // RecreateSession replaces one runtime through the authenticated host stream.
 // It is intentionally not part of restricted session RPC.
 func (c *Client) RecreateSession(id string) error {
-	if err := c.Send(core.Action{Action: actionSessionRecreate, ID: id}); err != nil {
+	return c.RecreateWithItems(id, nil)
+}
+func (c *Client) RecreateWithItems(id string, fields map[string]string) error {
+	if err := c.Send(core.Action{Action: actionSessionRecreate, ID: id, Fields: fields}); err != nil {
 		return err
 	}
 	for {

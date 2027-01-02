@@ -877,6 +877,9 @@ func agentScope(rootID string) string {
 // workgroup removes all its agents; an agent removes just itself. The daemon
 // stops any live engine instance before calling this (see killEngineFor).
 func DeleteByID(ctx context.Context, id string) error {
+	return deleteWithItems(ctx, id, store.ItemDisposition{})
+}
+func deleteWithItems(ctx context.Context, id string, p store.ItemDisposition) error {
 	if IsSyntheticID(id) {
 		return nil
 	}
@@ -904,8 +907,16 @@ func DeleteByID(ctx context.Context, id string) error {
 		if err := validateContainerHome(s, store.CoordinatorDir(s.ID), "workgroup coordinator"); err != nil {
 			return fmt.Errorf("refusing to delete legacy workgroup: %w", err)
 		}
-		agents, _ := db.Children(id)
+		agents, err := db.Children(id)
+		if err != nil {
+			return err
+		}
+		if err := db.CheckItems(id, true, p); err != nil {
+			return err
+		}
+		var removed []string
 		for _, a := range agents {
+			removed = append(removed, a.ID)
 			if err := removeAgent(ctx, db, a); err != nil {
 				return err
 			}
@@ -916,9 +927,15 @@ func DeleteByID(ctx context.Context, id string) error {
 		if err := removeContainerFiles(db, s); err != nil {
 			return err
 		}
-		return db.DeleteSession(id)
+		return db.DeleteWithItems(id, removed, p)
 	}
-	return removeAgent(ctx, db, s)
+	if err := db.CheckItems(id, true, p); err != nil {
+		return err
+	}
+	if err := removeAgent(ctx, db, s); err != nil {
+		return err
+	}
+	return db.DeleteWithItems(id, nil, p)
 }
 
 func removeAgent(ctx context.Context, db *store.DB, a store.Session) error {
@@ -947,7 +964,7 @@ func removeAgent(ctx context.Context, db *store.DB, a store.Session) error {
 	if err := git.RemoveManagedTree(a.Dir, managedRoot, gitStagingDir()); err != nil {
 		return fmt.Errorf("remove agent directory %s: %w", a.ID, err)
 	}
-	return db.DeleteSession(a.ID)
+	return nil
 }
 
 // agentBranch is the branch to delete along with agent a's worktree at wt, or ""
@@ -997,33 +1014,31 @@ func Dispatch(ctx context.Context, a core.Action, stopEngine func(id string)) (s
 	if err := GuardOpenPRs(ctx, a); err != nil {
 		return "", err
 	}
-	// A denied retirement must leave the runtime intact. Commit the typed
-	// archive (including its policy check) before stopping it. Self-completion
-	// uses ApplyResult directly and reaches the same store transaction.
+	// Commit archive policy and item ownership before stopping the runtime.
 	switch a.Action {
-	case core.ActionSetArchived, core.ActionArchive, core.ActionKill, core.ActionDelete:
+	case core.ActionSetArchived, core.ActionArchive:
+		if a.Action == core.ActionArchive || a.Fields["archived"] == "true" {
+			result, err := ApplyResult(ctx, a)
+			if err == nil && stopEngine != nil {
+				stopEngine(a.ID)
+			}
+			return result, err
+		}
+	case core.ActionDelete, core.ActionKill:
 		db, err := store.Open()
 		if err != nil {
 			return "", err
 		}
+		defer db.Close()
 		v, err := db.Lifecycle(a.ID)
-		db.Close()
 		if err != nil {
 			return "", err
 		}
 		if v.Kind == store.Project && !v.Retired {
-			if a.Action == core.ActionKill || a.Action == core.ActionDelete {
-				return "", fmt.Errorf("archive project before deleting it")
-			}
-			if a.Action == core.ActionArchive || a.Fields["archived"] == "true" {
-				if err := SetArchived(ctx, a.ID, true); err != nil {
-					return "", err
-				}
-				if stopEngine != nil {
-					stopEngine(a.ID)
-				}
-				return "", nil
-			}
+			return "", fmt.Errorf("archive project before deleting it")
+		}
+		if err := db.CheckItems(a.ID, true, Disposition(a.Fields)); err != nil {
+			return "", err
 		}
 	}
 	if stopEngine != nil && core.DescriptorFor(a.Action).StopsEngine {
@@ -1043,7 +1058,7 @@ func ApplyResult(ctx context.Context, a core.Action) (string, error) {
 	case "", core.ActionRefresh, core.ActionSubscribe:
 		return "", nil
 	case core.ActionDelete, core.ActionKill:
-		return "", DeleteByID(ctx, a.ID)
+		return "", deleteWithItems(ctx, a.ID, Disposition(a.Fields))
 	case core.ActionMove:
 		return MoveAgent(ctx, a.ID, a.Target)
 	case core.ActionArchive:
@@ -1051,7 +1066,7 @@ func ApplyResult(ctx context.Context, a core.Action) (string, error) {
 	case core.ActionSetArchived:
 		// Explicit archive/unarchive (the CLI's `archive`/`unarchive`), vs the
 		// TUI's one-key "archive" toggle above.
-		return "", SetArchived(ctx, a.ID, a.Fields["archived"] == "true")
+		return "", setArchived(ctx, a.ID, a.Fields["archived"] == "true", Disposition(a.Fields))
 	case core.ActionRename:
 		return "", Rename(a.ID, a.Fields["name"])
 	case core.ActionRmRepo:
@@ -1223,6 +1238,13 @@ func baselinePrompt(description, linear string) string {
 // stops its runtime. Members inherit their coordinator's archived state at runtime,
 // preserving their own flags so group restoration revives only eligible members.
 func SetArchived(ctx context.Context, id string, archived bool) error {
+	return setArchived(ctx, id, archived, store.ItemDisposition{})
+}
+
+func Disposition(fields map[string]string) store.ItemDisposition {
+	return store.ItemDisposition{Handoff: fields["handoff"], Withdraw: fields["withdraw"] == "true"}
+}
+func setArchived(ctx context.Context, id string, archived bool, p store.ItemDisposition) error {
 	db, err := store.Open()
 	if err != nil {
 		return err
@@ -1254,6 +1276,9 @@ func SetArchived(ctx context.Context, id string, archived bool) error {
 	}
 	// Field-scoped write: only the archived flag + timestamp, so a launch adopting a
 	// codex id (or a concurrent rename) isn't reverted by a full-row upsert.
+	if archived {
+		return db.ArchiveWithItems(id, archivedAt, p)
+	}
 	return db.SetArchivedFlag(id, archived, archivedAt)
 }
 

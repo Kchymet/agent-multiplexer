@@ -11,7 +11,7 @@ by coordinators, and end up in the **global inbox** when they need the user.
 ```
 member ──raise──▶ its coordinator ──escalate──▶ global inbox
 coordinator, repo home, agent outside a workgroup ──raise──▶ global inbox
-coordinator archived/deleted ──carry-over──▶ global inbox
+explicit handoff ──▶ new coordinator owns the global request
 ```
 
 - A **member** of a coordinated workgroup raises to its coordinator.
@@ -75,7 +75,7 @@ read is never truncated.
 | `prs`, `links` | `owner/repo#n` or `repo#n`; http(s) URLs (≤ 10 each) |
 | `suggested_action` | what the source recommends doing (≤ 1000 chars) |
 | `state` | `open` · `acknowledged` (active) · `dismissed` · `done` (closed) |
-| `source`, `workgroup` | the raising session; its coordinator when raised |
+| `source`, `workgroup` | the current owner and its workgroup |
 | `recipient` | whose inbox it is in now: a coordinator id or the global inbox owner (`items.GlobalInbox()`, the overseer) |
 | `raised` | how many times the source raised it (de-duplicated raises) |
 | `created`, `updated`, `closed` | Unix milliseconds |
@@ -197,30 +197,13 @@ owner is woken the same way when it is live and idle. An undelivered notice is n
 the items stay unnotified, and the next change, a coordinator leaving the rail,
 or a daemon restart offers them again.
 
-## Archive carry-over
+## Retirement and handoff
 
-Archiving a session (or deleting it) moves every **active** item whose
-recipient it is to the global inbox **in the same store transaction**
-(`store.SetArchivedFlag`, `store.DeleteSession`), reopening it there and
-recording a `carried_over` history entry. In practice that is a coordinator's
-inbox: members never receive items, and a member's raised items stay with its
-live coordinator for triage when the member is archived. When the archived
-coordinator leaves the rail, the daemon offers the global inbox owner the carried items.
-
-Archiving a **workgroup** (its coordinator) also marks done, in the same
-transaction and before the carry-over, every active (open or acknowledged)
-`fyi` item raised in it — by the coordinator or a member, wherever the item
-now sits, escalated or not. The row and its history stay (`done`, note
-`auto-closed: workgroup archived`, not unnotified); restoring the workgroup
-reopens nothing. Follow-ups, outstanding work, risks and decisions stay
-active, listed with an **archived** marker for the user to triage or close in
-bulk (`amux inbox close-archived`). Archiving a member alone closes nothing.
-Items from workgroups archived before this rule are not swept: the confirmed
-bulk close handles that backlog.
-
-A coordinator does not archive itself to hand items off silently: its guide
-has it triage its inbox first, and if items are still open, ask the user
-(naming them) before `amux agent done` — which then hands them to the global inbox.
+See [inbox ownership](inbox-ownership.md). All active items block retirement,
+including escalated requests, acknowledged items and FYIs. Escalation alone
+leaves the source responsible. On handoff, source and workgroup become the
+new coordinator for authorization and delivery. The first author remains in
+`original_source` and each transfer records both owners in history.
 
 ## For implementers
 

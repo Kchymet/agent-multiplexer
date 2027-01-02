@@ -217,6 +217,10 @@ func (r *sessionRuntime) selfComplete(ctx context.Context, request sessionrpc.Di
 		return r.actionResult(failErr(err))
 	}
 	if _, err := r.applyResult(ctx, action); err != nil {
+		var blocked *store.OpenItemsError
+		if errors.As(err, &blocked) {
+			return r.actionResult(failErr(err))
+		}
 		archived, known := r.completionArchiveState(ctx, action.ID)
 		if archived || !known {
 			// The mutation may already be committed even though its caller saw an
@@ -269,6 +273,13 @@ func (r *sessionRuntime) admissionCheck(ctx context.Context, principal access.Pr
 func rpcDeadline() sessionrpc.DispatchResult { return rpcFailed("deadline_exceeded") }
 
 func (r *sessionRuntime) actionResult(result core.Result) (sessionrpc.DispatchResult, error) {
+	if !result.OK && result.Code == "open_items" {
+		body, err := r.encodeResult(result)
+		if err != nil {
+			return rpcFailed("open_items"), nil
+		}
+		return sessionrpc.DispatchResult{Status: sessionrpc.StatusFailed, Code: result.Code, Body: body}, nil
+	}
 	body, err := r.encodeResult(result)
 	if err != nil {
 		return rpcFailed("encode_failed"), nil

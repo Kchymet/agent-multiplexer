@@ -512,7 +512,7 @@ func retireProject(q querier, id string, override *RetirementOverride) error {
 }
 
 func (d *DB) OverrideRetirement(id string, o RetirementOverride) error {
-	return d.archiveWithPolicy(id, true, Now(), &o)
+	return d.archiveWithPolicy(id, true, Now(), &o, ItemDisposition{})
 }
 
 func (d *DB) LifecycleKind(id string) (string, error) {

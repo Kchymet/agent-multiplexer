@@ -176,7 +176,7 @@ func itemFacts(it items.Item) []w.Fact {
 		start := int64(0)
 		for _, ev := range it.History {
 			switch ev.Action {
-			case items.EventRaised, items.EventUpdated, items.EventReopened, items.EventEscalated, items.EventCarriedOver:
+			case items.EventRaised, items.EventUpdated, items.EventReopened, items.EventEscalated, items.EventCarriedOver, items.EventHandoff:
 				start = ev.At
 			}
 		}
@@ -198,7 +198,7 @@ func (d *DB) MetricHistory(s MetricSession, cut int64) []w.Fact {
 	rows, err := d.sql.Query(`SELECT id,kind,recipient,workgroup,created,coalesce(json_extract(doc,'$.closed'),0),
  coalesce(json_extract(doc,'$.revision'),0),json_extract(doc,'$.raised'),
  (SELECT max(json_extract(value,'$.at')) FROM json_each(doc,'$.history')
- WHERE json_extract(value,'$.action') IN ('raised','updated','reopened','escalated','carried_over'))
+ WHERE json_extract(value,'$.action') IN ('raised','updated','reopened','escalated','carried_over','handoff'))
  FROM items WHERE source=? AND created>=? AND updated>=? AND length(doc)<=131072 ORDER BY updated DESC LIMIT 256`, s.ID, s.Created, cut)
 	if err == nil {
 		for rows.Next() {

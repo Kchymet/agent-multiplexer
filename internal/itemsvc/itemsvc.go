@@ -308,6 +308,9 @@ func (s *Service) Transition(ctx context.Context, actorID, itemID, verb, note st
 			if !access.ItemTransitionAllowed(actor, parties, state) {
 				return ErrDenied
 			}
+			if actor.ID == it.Source && !IsHost(ctx) && !items.Active(state) && note == "" {
+				return invalid("include a reason with --note when closing your own item")
+			}
 			if !items.CanTransition(it.State, state) {
 				return invalid("item %s is %s; cannot %s it", it.ID, it.State, verb)
 			}

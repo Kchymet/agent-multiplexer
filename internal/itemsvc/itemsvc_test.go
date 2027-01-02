@@ -31,7 +31,7 @@ func newService(t *testing.T) (*Service, fakeResolver) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.Close()
+	defer db.Close()
 	res := fakeResolver{
 		"console":  {ID: "console", Role: "console"},
 		"overseer": {ID: "overseer", Role: "overseer"},
@@ -41,6 +41,11 @@ func newService(t *testing.T) (*Service, fakeResolver) {
 		"a2":       {ID: "a2", RootID: "wg1"},
 		"b1":       {ID: "b1", RootID: "wg2"},
 		"old":      {ID: "old", RootID: "wg1", Archived: true},
+	}
+	for _, s := range res {
+		if err := db.PutSession(store.Session{ID: s.ID, RootID: s.RootID, Archived: s.Archived, Agent: "claude"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	now := int64(0)
 	return &Service{Open: OpenStore, OpenRead: OpenReadStore, Resolver: res, Now: func() int64 { now++; return now }}, res
@@ -194,6 +199,9 @@ func TestTriageAndEscalation(t *testing.T) {
 		t.Fatalf("reopen = %+v, %v", reopened, err)
 	}
 	// The source may withdraw its own item.
+	if _, err := svc.Transition(ctx, "a1", it.ID, items.VerbDismiss, ""); err == nil {
+		t.Fatal("source withdrawal needs a reason")
+	}
 	if w, err := svc.Transition(ctx, "a1", it.ID, items.VerbDismiss, "moot"); err != nil || w.State != items.StateDismissed {
 		t.Fatalf("source withdraw = %+v, %v", w, err)
 	}

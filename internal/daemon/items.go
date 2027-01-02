@@ -379,6 +379,8 @@ func itemWakeLine(it items.Item) string {
 		switch last := it.History[n-1]; last.Action {
 		case items.EventEscalated:
 			via += ", escalated by " + last.By
+		case items.EventHandoff:
+			via += ", handed off from " + last.From
 		case items.EventCarriedOver:
 			via += ", carried over from " + last.From
 		case items.EventUpdated:
