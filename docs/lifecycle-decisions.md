@@ -53,3 +53,9 @@ Never rewrite or remove an entry. Append clarifications, supersessions and rever
 - **What and when** — On 2026-12-31 the maintainer required the future Harness UX plan to cover all session and workgroup types and every artifact operation on the dashboard, CLI, web and Android.
 - **Why and alternatives** — Keep capabilities consistent across surfaces. Plan UX independently in Harness docs so this default-off backend can ship without waiting for client work.
 - **Attribution and approvers** — Maintainer direction relayed by coordinator d1a693. No separate inbox ID, verified individual identity or additional approver recorded. [PR discussion](https://github.com/Kchymet/agent-multiplexer/pull/367).
+
+### LC-012
+
+- **What and when** — Proposed 2027-01-01, pending maintainer approval. Extend [LC-003](#lc-003) and [LC-007](#lc-007) with [project and owner progress](level-3/progress-views.md) on the required types in [#379](https://github.com/Kchymet/agent-multiplexer/pull/379). CLI stack 383 first, then CLI/TUI progress, web and Android.
+- **Why and alternatives** — Typed evidence distinguishes shipped work from disabled features. Separate overlapping PR waits, decision latency and agent time to avoid double counting. Preserve historical service accountability.
+- **Attribution and approvers** — Rollup decisions `it-e17ef146` and `it-17004446` are proposals. No approval recorded. No runtime, permission or cloud changes authorized. One ready stack at a time with independent `b2d2c0` review before each maintainer merge.
