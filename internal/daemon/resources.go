@@ -18,8 +18,8 @@ const resourceIntervalEnv = "AMUX_RESOURCE_INTERVAL"
 // core.QueryResources. The query only ever reads the cached snapshot, so
 // sampling cost never lands on an RPC.
 func (d *Daemon) startResourceSampler(ctx context.Context, start func(func())) {
-	if runtime.GOOS != "linux" {
-		d.setResourcesOff("resource sampling needs Linux procfs")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		d.setResourcesOff("resource sampling requires Linux or macOS")
 		return
 	}
 	interval, err := procstat.ParseInterval(envcompat.Getenv(resourceIntervalEnv))
@@ -33,6 +33,7 @@ func (d *Daemon) startResourceSampler(ctx context.Context, start func(func())) {
 	}
 	s := procstat.New(procstat.Config{
 		Interval:      interval,
+		SelfNames:     []string{"amux", "gwyn"},
 		SessionsDir:   core.SessionsDir(),
 		WorkspacesDir: core.WorkspacesDir(),
 		Owners:        d.resourceOwners,
@@ -81,9 +82,9 @@ func (d *Daemon) resourceSnapshot() procstat.Snapshot {
 	if s != nil {
 		return s.Latest()
 	}
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		if off == "" {
-			off = "resource sampling needs Linux procfs"
+			off = "resource sampling requires Linux or macOS"
 		}
 		return procstat.Unsupported(off)
 	}

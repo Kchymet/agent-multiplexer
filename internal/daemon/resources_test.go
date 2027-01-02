@@ -57,7 +57,7 @@ func TestResourcesDisabled(t *testing.T) {
 	t.Setenv(resourceIntervalEnv, "off")
 	d := New("", nil, time.Hour)
 	d.startResourceSampler(context.Background(), func(func()) { t.Fatal("started a disabled sampler") })
-	if snap := d.resourceSnapshot(); !strings.Contains(snap.Error, "disabled") && runtime.GOOS == "linux" {
+	if snap := d.resourceSnapshot(); !strings.Contains(snap.Error, "disabled") && (runtime.GOOS == "linux" || runtime.GOOS == "darwin") {
 		t.Fatalf("snapshot = %+v", snap)
 	}
 }
@@ -73,11 +73,11 @@ func TestResourcesUnsupportedFlag(t *testing.T) {
 	d := New("", nil, time.Hour)
 	d.startResourceSampler(context.Background(), func(f func()) {})
 	snap := d.resourceSnapshot()
-	if runtime.GOOS != "linux" && (!snap.Unsupported || snap.Sessions == nil) {
-		t.Fatalf("non-linux snapshot = %+v", snap)
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" && (!snap.Unsupported || snap.Sessions == nil) {
+		t.Fatalf("unsupported snapshot = %+v", snap)
 	}
-	if runtime.GOOS == "linux" && snap.Unsupported {
-		t.Fatalf("linux snapshot flagged unsupported: %+v", snap)
+	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && snap.Unsupported {
+		t.Fatalf("supported snapshot flagged unsupported: %+v", snap)
 	}
 }
 

@@ -492,6 +492,7 @@ Plain verbs cover everyday work; a few nouns cover occasional management:
 amux                        # open the dashboard (native TUI)
 amux new ["task"]           # start a workgroup (no args: the create form)
 amux ls [--all] [--json]    # workgroups and agents (state, PRs)
+amux top [--mem] [-n 3]     # cached session CPU and RSS on Linux and macOS
 amux open <id>              # open the dashboard on a workgroup or agent
 amux send <id> "text"       # message an agent or workgroup (queued if busy; --now / --stop)
 amux add <wg> "task"        # add an agent to a workgroup

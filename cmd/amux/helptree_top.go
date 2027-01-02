@@ -163,6 +163,10 @@ target it moves into a new workgroup of its own limited to its repos.`,
 			{
 				Name: "top", Group: groupMore, run: cmdTop, FlagSet: true,
 				Summary: "per-session CPU/memory, top processes and amux's own overhead",
+				Detail: `Read the cached host sample on Linux or macOS. CPU is percent of one core
+since the previous sample. The first sample establishes a baseline.
+macOS uses ps and best-effort working directories. RSS includes shared pages.
+Thread counts and proportional memory are unavailable on macOS.`,
 				Flags: []flagSpec{
 					{Name: "json", Usage: "print the raw resource snapshot as JSON"},
 					{Name: "mem", Usage: "sort by resident memory instead of CPU"},
