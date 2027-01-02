@@ -240,3 +240,21 @@ The store clears successful payloads on delivery. History is eligible for
 cleanup after 30 days. Failed payloads remain available while the recovery
 item is active. The overview, direct API and agent-visible item contain no
 saved recovery payload. See [steering](steering.md#saved-inbox-answers).
+
+## Reviewing orphaned items
+
+Run `amux inbox orphans` on the host for a read-only list with suggested
+actions. Doctor reports the count. The inbox API marks active requests with
+`orphaned: true` when the source or workgroup is archived or missing, even
+when a member's request never reached the global inbox. The item retains
+its open or acknowledged state. `owner` is the routing ID and
+`originalSource` preserves attribution after a transfer.
+
+* Use `amux inbox orphans <item> --handoff <workgroup-id>` to continue work.
+* Use `amux inbox orphans <item> --withdraw` for an obsolete request.
+* For mixed outcomes on a live session use `amux inbox dispose <item>
+  --handoff <workgroup-id>` or `--withdraw` before retiring the session.
+
+Cleanup rechecks liveness and ownership at commit. Restore the owner before
+reopening a closed item. Maintainer wait ends at the earlier archive of a
+member or its group. A missing archive time contributes no wait.

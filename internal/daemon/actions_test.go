@@ -18,6 +18,7 @@ import (
 	"amux/internal/core"
 	"amux/internal/engine"
 	localengine "amux/internal/engine/local"
+	"amux/internal/items"
 	"amux/internal/panespec"
 	"amux/internal/store"
 	"amux/internal/wsops"
@@ -721,5 +722,49 @@ func TestRestoreOfExpiredSessionDoesNotRevokeWhenArchivingFails(t *testing.T) {
 	}
 	if _, err := d.authority.LastRevoked(ctx, access.SubjectSession, session.ID); !errors.Is(err, access.ErrGenerationChanged) {
 		t.Fatalf("expired key was revoked by inspection: %v", err)
+	}
+}
+
+func TestRecreateItemGuardAndLaunchFailure(t *testing.T) {
+	d, eng := steerDaemon(t)
+	putSession(t, "a1", "claude")
+	db, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.PutSession(store.Session{ID: "test-root", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	it, _, err := db.RaiseItem("a1", "test-root", "test-root", items.Raise{Kind: items.KindDecisionNeeded, Title: "pick"}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := eng.running("a1")
+	a := core.Action{Action: actionSessionRecreate, ID: "a1"}
+	if r := d.handle(context.Background(), a); r.OK || !strings.Contains(r.Error, it.ID) {
+		t.Fatal(r)
+	}
+	if got, ok := eng.Lookup(original.Key()); !ok || got != original {
+		t.Fatal("stopped on refusal")
+	}
+	a.Fields = map[string]string{"withdraw": "true"}
+	d.resolve = func(panespec.LaunchSpec, int) (string, []string, []string, error) {
+		return "", nil, nil, errors.New("launch denied")
+	}
+	if r := d.handle(context.Background(), a); r.OK {
+		t.Fatal(r)
+	}
+	if got, _, _ := db.Item(it.ID); !got.Active() {
+		t.Fatal(got)
+	}
+	d.resolve = func(panespec.LaunchSpec, int) (string, []string, []string, error) {
+		return "", nil, []string{"sh"}, nil
+	}
+	if r := d.handle(context.Background(), a); !r.OK {
+		t.Fatal(r)
+	}
+	if got, _, _ := db.Item(it.ID); got.Active() {
+		t.Fatal(got)
 	}
 }

@@ -10,7 +10,9 @@ import (
 
 func TestMetricsGroup(t *testing.T) {
 	var rows []Row
-	emit := func(id string, k Kind, at, key, v int64) { rows = append(rows, Row{id, "g", Fact{k, at, key, v}}) }
+	emit := func(id string, k Kind, at, key, v int64) {
+		rows = append(rows, Row{Agent: id, Group: "g", Fact: Fact{k, at, key, v}})
+	}
 	emit("g", Goal, 1000, 1000, 0)
 	emit("a", Running, 1000, 0, 60000)
 	emit("a", Opened, 2000, 1, 42)

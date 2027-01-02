@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -138,7 +139,7 @@ func TestQueueDerivation(t *testing.T) {
 }
 
 // Every counted global inbox item is listed, per kind and acknowledged ones
-// included; decisions are question entries once, not counted twice; the
+// included. Only live decisions are question entries. The
 // origin labels come from the rail, then the store, else "gone".
 func TestQueueListsEveryCountedInboxItem(t *testing.T) {
 	rows := []core.Session{
@@ -183,9 +184,17 @@ func TestQueueListsEveryCountedInboxItem(t *testing.T) {
 	if got := queue.ItemByID(ov.Items)[inbox[0].ID]; got.Detail != long || got.DetailOmitted {
 		t.Fatalf("host detail cut to %d runes (omitted=%v)", len([]rune(got.Detail)), got.DetailOmitted)
 	}
+	liveDecisions := 0
 	listed := map[string]int{}
 	for _, it := range ov.Items {
 		listed[it.Kind]++
+		if it.Kind == items.KindDecisionNeeded {
+			if it.Workgroup == "wg1" {
+				liveDecisions++
+			} else if it.Entry != "" {
+				t.Errorf("inactive origin has entry: %+v", it)
+			}
+		}
 		switch it.Workgroup {
 		case "wg1":
 			if it.Archived() || it.WorkgroupTitle != "Billing" {
@@ -219,8 +228,8 @@ func TestQueueListsEveryCountedInboxItem(t *testing.T) {
 			decisions++
 		}
 	}
-	if decisions != ov.Inbox.ByKind[items.KindDecisionNeeded] || ov.Counts.Total != decisions {
-		t.Errorf("decision entries %d, counted %d, queue total %d", decisions, ov.Inbox.ByKind[items.KindDecisionNeeded], ov.Counts.Total)
+	if decisions != liveDecisions || ov.Counts.Total != decisions {
+		t.Errorf("decision entries %d, counted %d, queue total %d", decisions, liveDecisions, ov.Counts.Total)
 	}
 }
 
@@ -380,4 +389,70 @@ func processHead(t *testing.T, d *Daemon) {
 		t.Fatalf("heads %v err %v", heads, err)
 	}
 	d.processAnswer(context.Background(), heads[0])
+}
+
+func TestOrphanDecisionQueue(t *testing.T) {
+	rows := []core.Session{{ID: "g"}, {ID: "m", RootID: "g"}, {ID: "old"}}
+	d := fakeQueueDaemon(t, rows, nil, nil, nil, nil)
+	src := d.queueSources()
+	src.inbox = readGlobalInbox
+	d.queueSourcesFn = func() queueSources { return src }
+	raise := func(source, group, recipient string) items.Item {
+		t.Helper()
+		it, _, err := d.answers.RaiseItem(source, group, recipient, items.Raise{Kind: items.KindDecisionNeeded, Title: source}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	local := raise("m", "g", "g")
+	global := raise("old", "old", items.GlobalInbox())
+	live := raise("g", "g", items.GlobalInbox())
+	if _, err := d.answers.UpdateItem(local.ID, func(i *items.Item) error { i.State = items.StateAcknowledged; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate legacy archives behind a still-live rail snapshot.
+	raw, err := sql.Open("sqlite", core.DBPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec("UPDATE sessions SET archived=1, archived_at=2 WHERE id IN ('m','old')"); err != nil {
+		t.Fatal(err)
+	}
+	o := d.queueOverview(nil)
+	if o.Inbox.Total() != 3 || o.Inbox.ArchivedOrigin != 2 || o.Counts.Total != 1 || len(o.Entries) != 1 || o.Entries[0].ID != queue.DecisionID(live) {
+		t.Errorf("overview = %+v", o)
+	}
+	byID := queue.ItemByID(o.Items)
+	if byID[live.ID].Entry != queue.DecisionID(live) {
+		t.Error("lost live entry")
+	}
+	for _, it := range []items.Item{local, global} {
+		v := byID[it.ID]
+		if !v.Orphaned || v.Entry != "" {
+			t.Errorf("orphan = %+v", v)
+		}
+		for _, id := range []string{it.ID, queue.DecisionID(it)} {
+			a := core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: id, core.QueueTextField: "stale"}}
+			if r := d.handleQueueAction(context.Background(), a); r.Code != codeAskerGone {
+				t.Errorf("%s: %+v", id, r)
+			}
+		}
+		if ds, err := d.answers.Deliveries(queue.DecisionID(it)); err != nil || len(ds) != 0 {
+			t.Errorf("deliveries %v, %v", ds, err)
+		}
+	}
+	byID = queue.ItemByID(d.queueOverview(nil).Items)
+	if byID[local.ID].State != items.StateAcknowledged || byID[global.ID].State != items.StateOpen {
+		t.Fatal(byID)
+	}
+	id := queue.DecisionID(live)
+	a := core.Action{Action: core.ActionQueueAnswer, Fields: map[string]string{core.QueueEntryField: id, core.QueueTextField: "yes"}}
+	if r := d.handleQueueAction(context.Background(), a); !r.OK {
+		t.Fatal(r)
+	}
+	if ds, err := d.answers.Deliveries(id); err != nil || len(ds) != 1 || ds[0].Session != live.Source {
+		t.Fatalf("live delivery %v, %v", ds, err)
+	}
 }

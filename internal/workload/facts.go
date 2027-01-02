@@ -90,6 +90,7 @@ type Fact struct {
 type Row struct {
 	Agent, Group string
 	Fact
+	WaitEnd int64 // first archive ending this wait, zero if none
 }
 
 func Cutoff(now time.Time) (int64, error) {

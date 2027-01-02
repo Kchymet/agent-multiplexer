@@ -15,22 +15,25 @@ import (
 // is counted is listed, and every surface (amux inbox items, the TUI panel,
 // direct clients) groups and acts on it through the helpers here.
 //
-// decision_needed items are in the list too; they are also question entries
-// (KindDecision), so the TUI shows them once, as questions, and the other
-// kinds below the questions (InboxGroups with SkipDecisions).
+// Live decisions appear as questions. Orphaned decisions stay in the
+// grouped inbox for cleanup even when the caller lists questions separately.
 
 // InboxItem is one active global inbox item. Text fields come from agents:
 // render them as plain text.
 type InboxItem struct {
-	Decision *items.Decision `json:"decision,omitempty"`
-	ID       string          `json:"id"`
-	Kind     string          `json:"kind"`
-	State    string          `json:"state"`
-	Title    string          `json:"title"`
-	Detail   string          `json:"detail,omitempty"`
-	Suggest  string          `json:"suggestedAction,omitempty"`
-	PRs      []string        `json:"prs,omitempty"`
-	Links    []string        `json:"links,omitempty"`
+	Owner          string          `json:"owner,omitempty"`
+	OriginalSource string          `json:"originalSource,omitempty"`
+	Orphaned       bool            `json:"orphaned,omitempty"`
+	Revision       int             `json:"revision,omitempty"`
+	Decision       *items.Decision `json:"decision,omitempty"`
+	ID             string          `json:"id"`
+	Kind           string          `json:"kind"`
+	State          string          `json:"state"`
+	Title          string          `json:"title"`
+	Detail         string          `json:"detail,omitempty"`
+	Suggest        string          `json:"suggestedAction,omitempty"`
+	PRs            []string        `json:"prs,omitempty"`
+	Links          []string        `json:"links,omitempty"`
 	// Source raised the item; Workgroup is its coordinator when raised ("" for
 	// a session outside a workgroup). The titles are display names when known.
 	Source         string `json:"source"`
@@ -61,7 +64,7 @@ func ItemByID(list []InboxItem) map[string]InboxItem {
 
 // Archived reports whether the item's origin is archived or gone: nobody is
 // left upstream of it to act, so it is backlog only the user can clear.
-func (it InboxItem) Archived() bool { return it.OriginArchived || it.OriginGone }
+func (it InboxItem) Archived() bool { return it.Orphaned || it.OriginArchived || it.OriginGone }
 
 // Origin is the session whose lifecycle labels the item: its workgroup, else
 // its source.
@@ -91,6 +94,12 @@ func (it InboxItem) From() string {
 	case it.OriginArchived:
 		who += " [archived]"
 	}
+	if it.OriginalSource != "" {
+		who = "owner " + it.Source + " (from " + it.OriginalSource + ")"
+	}
+	if it.Orphaned {
+		who = "[orphaned] " + who
+	}
 	return who
 }
 
@@ -101,12 +110,12 @@ func NewInboxItem(it items.Item, maxDetail int) InboxItem {
 	if r := []rune(detail); maxDetail > 0 && len(r) > maxDetail {
 		detail = string(r[:maxDetail]) + "…"
 	}
-	out := InboxItem{
+	out := InboxItem{Owner: it.Source, OriginalSource: it.OriginalSource, Revision: it.Revision, Orphaned: it.Orphaned,
 		Decision: it.Decision, ID: it.ID, Kind: it.Kind, State: it.State, Title: it.Title, Detail: detail, Suggest: it.Suggest,
 		PRs: it.PRs, Links: it.Links, Source: it.Source, Workgroup: it.Workgroup,
 		Created: it.Created, Updated: it.Updated,
 	}
-	if it.Kind == items.KindDecisionNeeded {
+	if it.Kind == items.KindDecisionNeeded && !it.Orphaned {
 		out.Entry = DecisionID(it)
 	}
 	return out
@@ -144,7 +153,7 @@ type InboxGroup struct {
 
 // InboxGroups groups a list by kind in items.Kinds() order, newest change
 // first within a kind; an unknown kind sorts last. SkipDecisions leaves
-// decision_needed out (the TUI lists those as questions).
+// live decisions out (the TUI lists those as questions).
 func InboxGroups(list []InboxItem, skipDecisions bool) []InboxGroup {
 	rank := map[string]int{}
 	for i, k := range items.Kinds() {
@@ -153,7 +162,7 @@ func InboxGroups(list []InboxItem, skipDecisions bool) []InboxGroup {
 	byKind := map[string][]InboxItem{}
 	var kinds []string
 	for _, it := range list {
-		if skipDecisions && it.Kind == items.KindDecisionNeeded {
+		if skipDecisions && it.Kind == items.KindDecisionNeeded && !it.Orphaned {
 			continue
 		}
 		if _, ok := byKind[it.Kind]; !ok {

@@ -22,6 +22,24 @@ type ItemDisposition struct {
 	Withdraw bool
 }
 
+// Archived members can still have a live coordinator. Include those local
+// requests in the host cleanup view as well as escalated and global items.
+const orphanSQL = `(items.source NOT IN ('console','overseer') AND (
+ NOT EXISTS (SELECT 1 FROM sessions s LEFT JOIN sessions parent ON parent.id=s.root_id
+ WHERE s.id=items.source AND s.archived=0 AND (s.root_id='' OR parent.archived=0))
+ OR (items.workgroup<>'' AND NOT EXISTS(SELECT 1 FROM sessions g WHERE g.id=items.workgroup AND g.archived=0))))`
+
+func requireOrphan(q querier, id string) error {
+	var orphan bool
+	if err := q.QueryRow("SELECT "+orphanSQL+" FROM items WHERE id=?", id).Scan(&orphan); err != nil {
+		return err
+	}
+	if !orphan {
+		return errors.New("item has a live owner, refresh before retrying")
+	}
+	return nil
+}
+
 var errInactiveOwner = errors.New("item owner archived or missing")
 
 func liveOwner(q querier, id string) error {
@@ -203,6 +221,12 @@ func (d *DB) PrepareRecreation(id string, p ItemDisposition) (func() error, erro
 // DisposeItem supports mixed dispositions and legacy orphan cleanup.
 // The expected source and revision fence stale cleanup requests.
 func (d *DB) DisposeItem(id, source string, revision int, p ItemDisposition) error {
+	return d.disposeItem(id, source, revision, p, false)
+}
+func (d *DB) CleanupOrphan(id, source string, revision int, p ItemDisposition) error {
+	return d.disposeItem(id, source, revision, p, true)
+}
+func (d *DB) disposeItem(id, source string, revision int, p ItemDisposition, orphanOnly bool) error {
 	return d.writeTx(func(q querier) error {
 		it, ok, err := scanItem(q.QueryRow("SELECT doc FROM items WHERE id=?", id))
 		if err != nil {
@@ -210,6 +234,11 @@ func (d *DB) DisposeItem(id, source string, revision int, p ItemDisposition) err
 		}
 		if !ok || !it.Active() || it.Source != source || it.Revision != revision {
 			return errors.New("item changed, refresh before retrying")
+		}
+		if orphanOnly {
+			if err := requireOrphan(q, id); err != nil {
+				return err
+			}
 		}
 		if err := p.validate(q, source); err != nil {
 			return err

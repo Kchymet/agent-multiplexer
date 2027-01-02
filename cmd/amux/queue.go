@@ -136,6 +136,8 @@ func cmdQueue(args []string) error {
 		return inboxItemsCmd(args, os.Stdout)
 	case "resolve", "close", "done":
 		return inboxItemVerb(queue.ItemVerbResolve, "resolved", args)
+	case "orphans", "dispose":
+		return dispositionCmd(args, sub == "orphans", os.Stdout)
 	case "close-archived":
 		return closeArchivedCmd(args, os.Stdin, os.Stdout, stdinInteractive())
 	case "dismiss":
@@ -306,6 +308,10 @@ func renderQueue(w io.Writer, o queue.Overview) {
 			}
 			if it, ok := byID[e.Item]; ok {
 				fmt.Fprintf(w, "    from %s · %s · %s\n", oneLine(it.From(), 60), it.State, queue.Age(time.Now(), it.Updated))
+				if it.Orphaned {
+					fmt.Fprintf(w, "    item %s · review with amux inbox orphans\n", it.ID)
+					continue
+				}
 			}
 			arg := "<text>"
 			if o.ActionableDecisions {

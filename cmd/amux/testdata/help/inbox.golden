@@ -16,6 +16,10 @@ commands:
   items [--all] [--json]      every item counted in the global inbox, grouped by kind
   resolve <item>... [--note <text>]
                               mark global-inbox items done (dealt with)
+  orphans [<item> --handoff <id> | <item> --withdraw]
+                              list orphaned items or explicitly handle one (host only)
+  dispose <item> --handoff <id> | <item> --withdraw
+                              transfer or withdraw one active item before retirement (host only)
   close-archived [--kind <kind>]... [--yes] [--dry-run]
                               close every item whose source workgroup is archived, after confirming
   dismiss <entry|item>...     hide an entry (a live question is hidden until it changes) or dismiss a global-inbox item

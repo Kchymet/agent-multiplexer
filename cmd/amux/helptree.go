@@ -91,7 +91,7 @@ while the item is still open updates it instead of adding a duplicate.`,
 			{Name: "items", Args: "[--raised | --inbox] [--state <s>,... | --all] [--limit n] [--json]",
 				Summary: "list the items you raised or receive; show, ack, dismiss, done, reopen",
 				Detail: `Lists the open and acknowledged items you raised or receive (a coordinator
-also sees its workgroup's).`,
+also sees its workgroup's). Include --note <reason> when using done or dismiss on your own requests.`,
 				Flags: []flagSpec{
 					{Name: "raised", Usage: "only items you raised"},
 					{Name: "inbox", Usage: "only items you receive"},
@@ -198,12 +198,14 @@ The counts printed are counted from this list. Works without an overseer.`,
 					{Name: "json", Short: "j", Usage: "print as JSON"},
 				}},
 			{Name: "resolve", Aliases: []string{"close", "done"}, Args: "<item>... [--note <text>]", Summary: "mark global-inbox items done (dealt with)"},
+			{Name: "orphans", Args: "[<item> --handoff <id> | <item> --withdraw]", Summary: "list orphaned items or explicitly handle one (host only)"},
+			{Name: "dispose", Args: "<item> --handoff <id> | <item> --withdraw", Summary: "transfer or withdraw one active item before retirement (host only)"},
 			{Name: "close-archived", Args: "[--kind <kind>]... [--yes] [--dry-run]", Summary: "close every item whose source workgroup is archived, after confirming",
 				Detail: `Closes (marks done) the active global-inbox items whose workgroup (or, outside
 a workgroup, whose source) is archived or gone: backlog nobody upstream can
 act on any more. It lists what it will close and asks first; --yes skips the
 question (required when stdin is not a terminal), --dry-run only lists.
-History is kept: each item records the close and can be reopened.`,
+History is kept. Restore the owner before reopening an item.`,
 				Flags: []flagSpec{
 					{Name: "kind", Arg: "<kind>", Repeat: true, Usage: "only items of this kind (repeatable)"},
 					{Name: "yes", Short: "y", Usage: "do not ask for confirmation"},

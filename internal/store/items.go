@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"amux/internal/items"
+	"amux/internal/queue"
 )
 
 // Items are the upward signals sessions raise (internal/items). Each row keeps
@@ -151,6 +152,11 @@ func (d *DB) UpdateItem(id string, fn func(*items.Item) error) (items.Item, erro
 				}
 			}
 		}
+		if wasActive && !it.Active() && len(it.History) > 0 && it.History[len(it.History)-1].Note == queue.BulkCloseNote {
+			if err := requireOrphan(q, id); err != nil {
+				return err
+			}
+		}
 		it.ID = id
 		out = it
 		return putItem(q, it)
@@ -160,6 +166,7 @@ func (d *DB) UpdateItem(id string, fn func(*items.Item) error) (items.Item, erro
 
 // ItemFilter selects items. Empty fields match everything.
 type ItemFilter struct {
+	IncludeOrphans bool // host inbox only, include stranded local items
 	// Involving matches items the session raised, receives, or (for a
 	// coordinator) that were raised in its workgroup; "" matches all.
 	Involving string
@@ -183,7 +190,11 @@ func (d *DB) Items(f ItemFilter) (out []items.Item, truncated bool, err error) {
 		args = append(args, f.Involving, f.Involving, f.Involving)
 	}
 	if f.Recipient != "" {
-		where = append(where, `recipient=?`)
+		clause := "recipient=?"
+		if f.IncludeOrphans {
+			clause = "(recipient=? OR " + orphanSQL + ")"
+		}
+		where = append(where, clause)
 		args = append(args, f.Recipient)
 	}
 	if f.Source != "" {
@@ -196,7 +207,11 @@ func (d *DB) Items(f ItemFilter) (out []items.Item, truncated bool, err error) {
 			args = append(args, s)
 		}
 	}
-	query := `SELECT doc FROM items`
+	projection := "0"
+	if f.IncludeOrphans {
+		projection = orphanSQL
+	}
+	query := "SELECT doc," + projection + " FROM items"
 	if len(where) > 0 {
 		query += ` WHERE ` + strings.Join(where, ` AND `)
 	}
@@ -214,13 +229,15 @@ func (d *DB) Items(f ItemFilter) (out []items.Item, truncated bool, err error) {
 	defer rows.Close()
 	for rows.Next() {
 		var doc string
-		if err := rows.Scan(&doc); err != nil {
+		var orphan bool
+		if err := rows.Scan(&doc, &orphan); err != nil {
 			return nil, false, err
 		}
 		var it items.Item
 		if err := json.Unmarshal([]byte(doc), &it); err != nil {
 			return nil, false, fmt.Errorf("decode item: %w", err)
 		}
+		it.Orphaned = orphan && it.Active()
 		out = append(out, it)
 	}
 	if err := rows.Err(); err != nil {
@@ -327,7 +344,7 @@ func carryOverItems(q querier, id, reason string, now int64) error {
 func putItem(q querier, it items.Item) error {
 	dedupe := items.DedupeKey(it.Title)
 	if it.OriginalSource != "" {
-		dedupe = "inherited:" + it.ID
+		dedupe = "\x00" + it.ID
 	} // inherited items never absorb a fresh raise
 	doc, err := json.Marshal(it)
 	if err != nil {

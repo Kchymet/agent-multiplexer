@@ -151,6 +151,9 @@ func reduce(rows []Row, now int64) Summary {
 			return
 		}
 		delete(asks, id)
+		if a.WaitEnd != 0 {
+			at = max(a.At, min(a.WaitEnd, at))
+		}
 		waits[a.Agent] = append(waits[a.Agent], interval{a.At, at})
 		if accepted {
 			s.Accepted++
@@ -282,8 +285,10 @@ func reduce(rows []Row, now int64) Summary {
 			s.Abandoned++
 		}
 	}
-	s.Outstanding = len(asks)
-	for id := range asks {
+	for id, a := range asks {
+		if a.WaitEnd == 0 || a.WaitEnd > now {
+			s.Outstanding++
+		}
 		closeWait(id, now, false)
 	}
 	// Union concurrent waits per agent before subtracting from activity.

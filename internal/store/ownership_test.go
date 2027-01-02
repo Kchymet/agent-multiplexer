@@ -110,3 +110,34 @@ func TestDeleteRepoRaceWithRaise(t *testing.T) {
 		t.Fatal(home, repo, raiseErr)
 	}
 }
+
+func TestLegacyOrphansWithLiveRecipientAndCleanupRace(t *testing.T) {
+	db := openTemp(t)
+	it, _ := raiseOK(t, db, "m", "g", "g", items.Raise{Kind: items.KindFYI, Title: "legacy"}, 1)
+	_, err := db.UpdateItem(it.ID, func(i *items.Item) error { i.State = items.StateAcknowledged; return nil })
+	lifeOK(t, err)
+	filter := ItemFilter{Recipient: items.GlobalInbox(), IncludeOrphans: true, States: []string{items.StateAcknowledged, items.StateOpen}}
+	list := func() []items.Item { rows, _, err := db.Items(filter); lifeOK(t, err); return rows }
+	if got := list(); len(got) != 0 {
+		t.Fatal(got)
+	}
+	_, err = db.sql.Exec("UPDATE sessions SET archived=1 WHERE id='m'")
+	lifeOK(t, err)
+	if got := list(); len(got) != 1 || !got[0].Orphaned || got[0].ID != it.ID {
+		t.Fatal(got)
+	}
+	lifeOK(t, db.SetArchivedFlag("m", false, 0))
+	lifeReject(t, db.CleanupOrphan(it.ID, "m", 0, ItemDisposition{Withdraw: true}))
+	_, err = db.sql.Exec("DELETE FROM sessions WHERE id='m'")
+	lifeOK(t, err)
+	lifeOK(t, db.CleanupOrphan(it.ID, "m", 0, ItemDisposition{Handoff: "g"}))
+	if got := list(); len(got) != 1 || got[0].Orphaned || got[0].Source != "g" {
+		t.Fatal(got)
+	}
+	_, err = db.UpdateItem(it.ID, func(i *items.Item) error {
+		i.State = items.StateDone
+		i.AddEvent(items.Event{Note: queue.BulkCloseNote})
+		return nil
+	})
+	lifeReject(t, err)
+}
