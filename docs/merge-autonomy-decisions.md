@@ -9,10 +9,17 @@ host. This record approves no PR, changes no ruleset and activates nothing.
 
 ## Curated view
 
-[MA-001](#ma-001) is the only **approved** entry, and it approves design
-direction only. [MA-002](#ma-002) to [MA-009](#ma-009) are **proposed** and wait
-for the maintainer. Today's rules hold until each entry is approved and
-shipped.
+The maintainer **approved design direction** for four entries:
+
+- [MA-001](#ma-001): the gate.
+- [MA-004](#ma-004): the enabler arms only after every layer's check passes.
+- [MA-005](#ma-005): the draft rule for the AI lane.
+- [MA-007](#ma-007): live calibration.
+
+None of these approves implementation or activation. Each phase needs its own
+approval. [MA-002](#ma-002), [MA-003](#ma-003), [MA-006](#ma-006) and
+[MA-008](#ma-008) to [MA-010](#ma-010) are **proposed**. Today's rules hold
+until each entry is approved and shipped.
 
 ## Complete record
 
@@ -29,6 +36,14 @@ shipped.
   - An approval that is stale after a push or rebase never counts. That includes
     an approval GitHub retains because a stack rebase left the diff unchanged.
   - The existing pull-request rule and the `required` check stay intact.
+- **Details.** These come from the original brief and are consistent with the
+  approval:
+  - The pull-request rule turns on dismissing stale approvals when new commits
+    are pushed. The check still re-verifies `commit_id`, because a stack rebase
+    can retain approvals.
+  - The reviewer App is granted pull requests write and checks write, plus
+    contents read and metadata read. It never gets administration, contents
+    write, merge or bypass.
 - **Conditions.** Enforcement ships only after the isolated enforcement tests
   in [MA-003](#ma-003) pass. Activating any lane is a separate, later maintainer
   approval.
@@ -104,10 +119,12 @@ shipped.
   8. The base moves after the gate passed (strict mode, evaluated per layer).
   9. A lower layer gets a new push after auto-merge was armed.
 - **Arming and authorization.**
-  10. Arming `enablePullRequestAutoMerge` (with `includeStack` and
-      `expectedHeadOid`) succeeds while the gate is pending, and the merge
-      executes only after the App completes the check.
-  11. Arming when everything is already green is refused or impossible.
+  10. Once every layer's App-pinned check has passed, the enabler arms
+      `enablePullRequestAutoMerge` with `includeStack` and `expectedHeadOid`.
+      GitHub either merges the whole stack or refuses. Record which. The UI
+      offers auto-merge only while a PR cannot merge immediately.
+  11. If arming a fully green stack fails, test a separate pending hold (see
+      [MA-004](#ma-004)). Any hold design needs its own approval.
   12. The kill switch and App suspension race a pending auto-merge: no merge
       may execute after either takes effect.
   13. The broker identity cannot post the pinned check, approve as the App,
@@ -119,17 +136,22 @@ shipped.
 
 ### MA-004
 
-- **Status.** PROPOSED.
-- **What.**
-  - Merge whole stacks with GitHub auto-merge, armed on the top PR with
-    `includeStack` and `expectedHeadOid`.
-  - A deterministic enabler with no model arms it while the App's check is still
-    pending. GitHub documents auto-merge as offered only when a PR cannot merge
-    immediately.
-  - After arming, the App re-reads the stack, the base and its approvals, then
-    completes the check. That completion triggers the merge.
-  - The LLM reviewer never holds write access. Agents cannot arm (MA-002).
-- **No merge queue here.** Both repositories are owned by a user account. The
+- **Status.** APPROVED, design only. The maintainer answered inbox item
+  `it-27b7c358` on 2027-01-01. Activation needs separate approval.
+- **What (approved).**
+  - Only a deterministic enabler with no model may arm auto-merge. It arms the
+    top PR with `includeStack: true` and `expectedHeadOid`, and only after
+    every layer's App-pinned check passes.
+  - The enabler never arms while an App check is pending.
+  - merge-async stays out of scope pending separate approval.
+- **Rehearsal note.** GitHub's docs describe the auto-merge option as shown
+  only when a PR cannot merge immediately. If arming a fully green stack fails
+  in [MA-003](#ma-003), test a separate pending hold and bring it back for
+  approval.
+- **Also proposed.**
+  - The LLM reviewer never holds write access.
+  - Agents cannot arm ([MA-002](#ma-002)).
+- **No merge queue here (proposed).** Both repositories are owned by a user account. The
   reviewer reported that documented queue eligibility excludes them, which is
   unconfirmed in the docs text. CI has no `merge_group` trigger. A branch that
   requires a queue ignores the repository auto-merge switch, which is one of the
@@ -145,14 +167,22 @@ shipped.
 
 ### MA-005
 
-- **Status.** PROPOSED amendment of the dependent-draft rule in
-  [stacked PRs](stacked-prs.md). It applies to the lane only.
-- **What.**
+- **Status.** APPROVED design for the AI-merge lane only. The maintainer
+  answered inbox item `it-6d095175` on 2027-01-01. It amends the
+  dependent-draft rule in [stacked PRs](stacked-prs.md) for that lane.
+  Activation needs separate approval.
+- **What (approved).**
   - All layers of a linked, verified native stack are marked ready together.
   - The App fails every layer's check while any layer is a draft.
-  - Prefix landing is denied. The enabler arms only the top with
+  - Each layer's verdict must establish that the layer is safe to land without
+    the layers above it.
+- **Maintainer note.** The maintainer already prefers all layers ready for
+  whole-stack merges elsewhere too. That is outside this lane's scope, so no
+  general rule changes here.
+- **Also proposed (defense in depth).**
+  - No prefix landing in the lane. The enabler arms only the top with
     `includeStack`, no queue is used, and agents cannot arm.
-  - A stack merges whole or not at all.
+  - The safe-alone verdict still covers any prefix GitHub might land.
 - **Why.**
   - Draft PRs cannot merge, so today's rule never lets a whole stack merge at
     once.
@@ -177,26 +207,27 @@ shipped.
 
 ### MA-007
 
-- **Status.** PROPOSED defaults.
-- **Promotion** requires all of the following:
-  - A shadow period of at least 14 days.
-  - At least N eligible stacks whose full 14-day post-merge outcome window has
-    closed. N is 30 for Tier 1 and 60 for Tier 2.
-  - Zero missed blockers.
-  - The replay acceptance tests pass (they are not counted as samples):
-    - pipeline-engine stack 336 (PRs 328, 334, 342, 346, 326): every reported
-      activation blocker is flagged.
-    - stack 355 (PRs 314, 318, 319, 330): the stack is blocked.
-  - A false-block rate, as overruled by the maintainer, of at most 20%.
-  - Complete audit records.
-- **Demotion** to shadow is automatic on any of the following:
-  - A missed blocker.
-  - A change to the reviewer model, harness or prompt. Recalibrate with the
-    full N again, because a short resample cannot support the stated bounds.
-  - A mismatched policy version.
-  - An audit write failure.
-- **Why.** With zero misses in N, the 95% upper bound on the miss rate is about
-  3/N: 10% for Tier 1 and 5% for Tier 2.
+- **Status.** APPROVED direction. The maintainer answered inbox item
+  `it-3ba3b55c` on 2027-01-01. This supersedes the earlier proposal for a
+  shadow period with N=30 and N=60 minimums and 14-day windows.
+- **What (approved).**
+  - There is no gating shadow period and no minimum count or elapsed time.
+  - Once the eligible low-risk lane is separately activated, calibrate it live.
+  - Measure post-merge bug discovery: issues found after merge that the
+    reviewer should have caught. This includes findings from later reviews and
+    from the maintainer.
+  - Track misses per reviewer version.
+  - Demote the lane automatically on a missed blocker or a change of reviewer
+    version (model, harness or prompt).
+  - Tighten the criteria from real outcomes.
+  - The excluded classes stay maintainer-merged.
+- **Also proposed.**
+  - Also demote on a policy-version mismatch or an audit write failure.
+  - Replaying pipeline-engine stacks 336 (PRs 328, 334, 342, 346, 326) and 355
+    (PRs 314, 318, 319, 330) gives an informational baseline, not a gate.
+- **Why.** The maintainer chose measured live outcomes over a long shadow
+  period, to relieve the bottleneck sooner. The exclusions and automatic
+  demotion bound the risk.
 
 ### MA-008
 
@@ -204,8 +235,8 @@ shipped.
 - **Classes.**
   - **Tier 1:** docs prose, tests, and code behind a declared default-off flag
     whose default and activation paths are unchanged. One independent reviewer.
-  - **Tier 2:** ordinary changes. Two independent reviewers, at least one from a
-    different family than the author. Tier 2 waits on d-bhzcfhgn5q.
+  - **Tier 2:** ordinary changes. Two independent reviewers with mutually distinct controllers
+    ([MA-010](#ma-010)), at least one from a different family than the author. Tier 2 waits on d-bhzcfhgn5q.
   - **Excluded** (maintainer-merged):
     - production activation or changes to defaults, IAM and grants, secrets
     - rulesets and settings, CI (`.github/**`), release and signing
@@ -239,6 +270,48 @@ shipped.
   mechanism is an audited ruleset change made through change management.
 - **Why.** MA-001 makes the approval mandatory. A maintainer-only success path
   would contradict it.
+
+### MA-010
+
+- **Status.** PROPOSED.
+- **Independence.**
+  - Canonicalize the author, pusher, delegate, agent and controller of every
+    reviewer across restarts, following
+    [Independent production review](lifecycle.md#future-operation-outside-this-slice).
+  - Every reviewer's controller must differ from the author's. When a class
+    needs two reviewers, their controllers must also differ from each other.
+  - A reviewer never shares a coordinator or workgroup with the author.
+  - Use a different harness or model family from the author where one is
+    available.
+  - The reviewer reads the diff, the repository and CI, but not the author's
+    conversation.
+  - The App posts its single approval only after every verdict the class needs
+    is recorded for the current head.
+- **Triggers.** These make the
+  [Reviewer triggers](lifecycle.md#future-operation-outside-this-slice)
+  concrete:
+  - **Events.** Authenticated webhook deliveries for push, PR opened,
+    synchronize, ready-for-review, edited (base change), converted-to-draft,
+    check-suite completion and review dismissal.
+  - **Head resolution.** Resolve the repository, stack and exact heads from
+    trusted GitHub API reads, never from payload text alone.
+  - **Paths.** Match both sides of renames.
+  - **Deduplication.** Debounce by installation, delivery ID and SHA vector.
+    Persist bounded retries.
+  - **Superseding.** Supersede work on a stale head.
+  - **Before posting.** Re-check the head, stack membership, drafts, base and
+    policy before posting an approval or a check.
+  - **Permissions.** Start read-only, with a separate least-privilege grant for
+    each outward action.
+- **Production review.** pipeline-engine#295's production gates stay separate
+  and unchanged.
+  - A lane merge is never a pipeline-engine#295 review receipt, and never
+    counts as one of its two independent approvals.
+  - Anything that activates production is an excluded class.
+  - Lane audit records may be cited as evidence. They never satisfy the
+    production gates.
+  - Who certifies a reviewer's risk matrix follows decision d-bhzcfhgn5q
+    (workgroup 06f487). Tier 2 waits on it.
 
 ## Verified GitHub constraints
 
@@ -302,10 +375,9 @@ Each phase is a small reviewed stack and needs explicit maintainer approval.
 | --- | --- |
 | 0 | This design |
 | 1 | The broker (MA-002) and the isolated enforcement tests (MA-003) |
-| 2 | The reviewer App in shadow, with a non-required check and the calibration ledger |
-| 3 | The App approval and pinned check required on every PR. The lane stays off, and the maintainer merges. |
-| 4 | The Tier 1 lane, when MA-003 and MA-007 hold |
-| 5 | The Tier 2 lane, after d-bhzcfhgn5q |
+| 2 | The App approval and pinned check required on every PR. The lane stays off, and the maintainer merges. |
+| 3 | The Tier 1 lane activated, once MA-003 passes. Live calibration per MA-007 starts here. |
+| 4 | The Tier 2 lane, after d-bhzcfhgn5q and tightening from Phase 3 data |
 
 ## Revert runbook
 
@@ -315,4 +387,5 @@ Each phase is a small reviewed stack and needs explicit maintainer approval.
 3. Record the finding in the calibration ledger. The class demotes
    automatically.
 4. Raise a postmortem item.
-5. Re-enable the class only with maintainer approval after recalibration.
+5. Re-enable the class only with maintainer approval. Live calibration then
+   restarts for that class.

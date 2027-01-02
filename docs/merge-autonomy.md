@@ -1,37 +1,48 @@
 # Independent AI review sufficient to merge (one-page summary)
 
-**Status: design only. Nothing is live.** [MA-001](merge-autonomy-decisions.md#ma-001)
-records the maintainer-approved gate direction (it-a089e90c). All other entries
-are proposals. Activation needs a separate, later maintainer approval. Until
-then today's rules hold: agents never merge or enable auto-merge, the maintainer
-merges whole stacks, reviewer workgroup b2d2c0 gives pre-merge verdicts at exact
-SHAs, and PRs plus the `required` check stay mandatory (P0-16). Evidence, tests,
-rollout and runbooks are in the [decision record](merge-autonomy-decisions.md).
+**Status: design only. Nothing is live.** The maintainer approved design
+direction for four decisions:
 
-**Problem.** Over the 7 days to 2027-01-01, the median CI run took 6 minutes.
-Green-to-merged p90 was 17.6 hours (609 hours in total), because stacks wait
-for the maintainer's merge passes. Goal: a calibrated, independent reviewer,
-enforced by GitHub rules, merges low-risk stacks. The maintainer approves
-policy, not stacks. No agent holds merge credentials.
+- [MA-001](merge-autonomy-decisions.md#ma-001): the gate (it-a089e90c).
+- [MA-004](merge-autonomy-decisions.md#ma-004): the enabler (it-27b7c358).
+- [MA-005](merge-autonomy-decisions.md#ma-005): the AI-lane draft rule
+  (it-6d095175).
+- [MA-007](merge-autonomy-decisions.md#ma-007): live calibration (it-3ba3b55c).
+
+All other entries are proposals. Implementation and activation each need a
+separate, later maintainer approval. Until then today's rules hold:
+
+- Agents never merge or enable auto-merge.
+- The maintainer merges whole stacks.
+- Reviewer workgroup b2d2c0 gives pre-merge verdicts at exact SHAs.
+- PRs and the `required` check stay mandatory (P0-16).
+
+Evidence, tests, rollout and runbooks are in the
+[decision record](merge-autonomy-decisions.md).
+
+**Problem.** Over the 7 days to 2027-01-01 the median CI run took 6 minutes,
+but the p90 time from green CI to merge was 17.6 hours (609 hours in total).
+Stacks wait for the maintainer's merge passes. The goal is for an independent
+reviewer, enforced by GitHub rules, to merge low-risk stacks. The maintainer
+approves policy, not stacks, and no agent holds merge credentials.
 
 | Topic | Decision |
 | --- | --- |
-| Gate (MA-001, approved direction) | Every merge needs an actual approval from a dedicated reviewer App, and a required check pinned to that App. The App alone posts the check, which passes only while that approval's `commit_id` is the current head. An approval that is stale after a push or rebase never counts. The PR rule and the `required` check stay. |
-| Independence | The reviewer is never the author and never shares a controller, coordinator or workgroup with the author. Use a different harness or model family where one is available. Tier 2 needs two reviewers. Identity rules come from [Independent production review](lifecycle.md#future-operation-outside-this-slice) and 06f487. Who certifies a reviewer's risk matrix is open decision d-bhzcfhgn5q. |
-| Human path | The App's approval stays mandatory for every PR, including excluded classes and maintainer-authored ones. The App is never the author. Excluded classes merge only by the maintainer's own hand. Overriding the App needs an explicitly authorized exception (MA-009). |
-| Credentials (MA-002) | A prerequisite. Agents never hold raw tokens. A host broker authorizes each operation by repository, ref and operation, and denies merge, auto-merge and settings changes. |
-| Mechanism (MA-004, MA-005) | GitHub auto-merge of the whole stack, armed while the gate is still pending. No merge queue on these repositories. No prefix landing. Automation stays **off** until [MA-003](merge-autonomy-decisions.md#ma-003) shows GitHub itself guarantees the complete ordered stack, the base and current authorization when the merge executes. An async merge path needs separate approval. |
+| Gate (MA-001, approved) | Every merge needs an actual approval from a dedicated reviewer App. It also needs a required check that is pinned to that App and that only the App posts. The check passes only while that approval's `commit_id` is the current head. Stale approvals are dismissed on push, and a stale approval never counts after a push or rebase. The App gets pull requests write, checks write and contents read, and no administration or merge. The PR rule and the `required` check stay. |
+| Independence (MA-010) | The reviewer is never the author. Its controller differs from the author's, and two reviewers' controllers differ from each other. It never shares a workgroup with the author. Use a different harness or model family where one is available. Tier 2 needs two reviewers. Identity rules come from [Independent production review](lifecycle.md#future-operation-outside-this-slice) and 06f487. Who certifies a reviewer's risk matrix is open decision d-bhzcfhgn5q. A lane merge is never a pipeline-engine#295 production review. |
+| Human path (MA-009) | The App's approval stays mandatory for every PR, including maintainer-authored ones. Excluded classes merge only by the maintainer's own hand. Overriding the App needs an explicitly authorized exception. |
+| Credentials (MA-002) | A prerequisite. Agents never hold raw tokens. A host broker authorizes each operation by repository, ref and operation. It denies merge, auto-merge and settings changes. |
+| Mechanism (MA-004, MA-005, approved) | A deterministic enabler with no model arms auto-merge with `includeStack` and `expectedHeadOid`. It arms only after every layer's App-pinned check passes. In the AI lane, all layers are marked ready together, any draft fails every check, and each layer's verdict must show it is safe to land alone. There is no merge queue here and no prefix landing (proposed). merge-async stays out pending separate approval. The lane stays **off** until [MA-003](merge-autonomy-decisions.md#ma-003) shows GitHub guarantees the ordered stack, the base and the authorization at the moment of merge. |
 | Eligibility (MA-006) | A policy file on the base branch decides eligibility. There is no per-stack human enrollment. Unknown paths are excluded. The policy file itself is an excluded class. |
-| Classes (MA-008) | Tier 1: docs, tests and default-off code. Tier 2: ordinary changes. Excluded, always maintainer-merged: production activation or default changes, IAM, secrets, rulesets, settings, CI, release and signing, dependencies, and the merge gate itself. |
-| Calibration (MA-007) | Shadow first. Promote on zero missed blockers over N complete-outcome stacks, with correct replays of pipeline-engine stacks 336 and 355. Demote automatically on any miss or reviewer change. |
-| Controls (MA-008) | Kill switch, per-class allowlist, append-only audit of verdicts, SHAs and rules, a revert runbook, and a limit of one lane stack in flight with a daily cap. |
+| Classes (MA-008) | Tier 1: docs, tests and default-off code. Tier 2: ordinary changes. Excluded and always maintainer-merged: production activation or default changes, IAM, secrets, rulesets, settings, CI, release and signing, dependencies, and the merge gate itself. |
+| Calibration (MA-007, approved) | No gating shadow period and no minimum N. After activation, calibrate live on the low-risk lane. Count the post-merge bugs the reviewer should have caught, per reviewer version, including later reviews and maintainer findings. Demote automatically on a missed blocker or a reviewer version change. Tighten the criteria from data. |
+| Controls (MA-008) | A kill switch and a per-class allowlist. An append-only audit of verdicts, SHAs and rules. A revert runbook. Rate limits: one lane stack in flight at a time, and a daily cap. |
 
-**Phases**, each a small reviewed stack with its own explicit maintainer
-approval:
+**Phases.** Each phase is a small reviewed stack and needs its own explicit
+maintainer approval:
 
-- **0:** this design.
-- **1:** broker and isolated enforcement tests.
-- **2:** shadow.
-- **3:** the required App gate with the lane off.
-- **4:** Tier 1 lane.
-- **5:** Tier 2 lane.
+- **Phase 0:** this design.
+- **Phase 1:** the broker and the isolated enforcement tests.
+- **Phase 2:** the required App gate, with the lane still off.
+- **Phase 3:** the Tier 1 lane, calibrated live.
+- **Phase 4:** the Tier 2 lane.
